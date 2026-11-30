@@ -12,6 +12,7 @@ from aegvanta_bench.metrics import summarize
 from aegvanta_bench.providers import PROMPTS, AnthropicAdapter, Mock, OpenAIAdapter
 from aegvanta_bench.run import protocol_hash
 from aegvanta_bench.trials import cluster_intervals
+from experiments.provider_capture import decode_body, identifier
 
 ADAPTERS = {"anthropic": AnthropicAdapter, "openai": OpenAIAdapter}
 SOURCE_KINDS = ("synthetic_fixture", "provider_export")
@@ -134,17 +135,16 @@ def fixture_transcript(plan):
     return {"version": 1, "plan_sha256": digest(plan), "records": records}
 
 
-def score_transcript(plan, transcript):
-    verify_plan(plan)
+def validate_transcript(plan, transcript):
     object_with_fields(transcript, {"version", "plan_sha256", "records"}, "transcript")
     if type(transcript["version"]) is not int or transcript["version"] != 1:
         raise ValueError("Unsupported transcript version")
     if transcript["plan_sha256"] != digest(plan):
         raise ValueError("Transcript belongs to a different capture plan")
-    cases = {case.case_id: case for case in pilot_cases("development")}
+    requests = plan["requests"]
     repeats = range(1, plan["repeats"] + 1)
     records = transcript["records"]
-    if not isinstance(records, list) or len(records) != len(cases) * len(repeats):
+    if not isinstance(records, list) or len(records) != len(requests) * len(repeats):
         raise ValueError("Transcript must account for every planned case and trial")
 
     outcomes = {}
@@ -168,20 +168,20 @@ def score_transcript(plan, transcript):
             type(trial) is not int
             or trial not in repeats
             or not isinstance(case_id, str)
-            or case_id not in cases
+            or case_id not in requests
         ):
             raise ValueError("Unknown case or trial")
         key = trial, case_id
         if key in outcomes:
             raise ValueError("Duplicate case and trial")
-        if record["request_sha256"] != plan["requests"][case_id]:
+        if record["request_sha256"] != requests[case_id]:
             raise ValueError("Request digest disagrees with the plan")
 
         is_response = record["status"] == "response"
         raw = record["output"]
         if is_response:
             if not isinstance(raw, str) or len(raw) > MAX_OUTPUT_CHARS:
-                raise ValueError("Response payload must be bounded JSON text")
+                raise ValueError("Response payload must be bounded text")
         elif record["status"] != "failed" or raw is not None:
             raise ValueError("Failed attempts must have no response payload")
         else:
@@ -194,17 +194,82 @@ def score_transcript(plan, transcript):
                     "Synthetic fixtures cannot contain provider request IDs"
                 )
         elif request_id is not None or is_response:
-            if not isinstance(request_id, str) or not re.fullmatch(
-                r"[A-Za-z0-9_.:-]{1,160}", request_id
-            ):
+            if not identifier(request_id):
                 raise ValueError("Provider responses require a valid request ID")
             if request_id in provider_ids:
                 raise ValueError("Duplicate provider request ID")
             provider_ids.add(request_id)
 
-        outcomes[key] = adjudicate(cases[case_id], raw if is_response else "")
+        outcomes[key] = raw if is_response else ""
 
-    trials = [[outcomes[trial, case_id] for case_id in cases] for trial in repeats]
+    return outcomes, len(provider_ids), failed_attempts
+
+
+def normalize_capture(plan, capture):
+    verify_plan(plan)
+    object_with_fields(capture, {"version", "plan_sha256", "records"}, "capture")
+    if type(capture["version"]) is not int or capture["version"] != 1:
+        raise ValueError("Unsupported capture version")
+    if capture["plan_sha256"] != digest(plan):
+        raise ValueError("Capture belongs to a different capture plan")
+    captured = capture["records"]
+    if (
+        not isinstance(captured, list)
+        or len(captured) != len(plan["requests"]) * plan["repeats"]
+    ):
+        raise ValueError("Capture must account for every planned case and trial")
+
+    body_ids = set()
+    records = []
+    for row in captured:
+        object_with_fields(
+            row,
+            {"trial", "case_id", "request", "provider_request_id", "response"},
+            "capture record",
+        )
+        if not isinstance(row["request"], dict):
+            raise TypeError("Expected the saved JSON request object")
+        body = row["response"]
+        output = None
+        if body is not None:
+            if plan["source_kind"] == "provider_export" and not identifier(
+                row["provider_request_id"]
+            ):
+                raise ValueError("Saved provider bodies require the HTTP request ID")
+            body_id, output = decode_body(body, plan["provider"], plan["model"])
+            if body_id in body_ids:
+                raise ValueError("Duplicate provider response body ID")
+            body_ids.add(body_id)
+        records.append(
+            {
+                "trial": row["trial"],
+                "case_id": row["case_id"],
+                "request_sha256": digest(row["request"]),
+                "status": "failed" if output is None else "response",
+                "output": output,
+                "provider_request_id": row["provider_request_id"],
+            }
+        )
+
+    transcript = {
+        "version": 1,
+        "plan_sha256": capture["plan_sha256"],
+        "records": records,
+    }
+    validate_transcript(plan, transcript)
+    return transcript
+
+
+def score_transcript(plan, transcript):
+    verify_plan(plan)
+    outcomes, provider_id_count, failed_attempts = validate_transcript(plan, transcript)
+    cases = {case.case_id: case for case in pilot_cases("development")}
+    repeats = range(1, plan["repeats"] + 1)
+
+    trials = [
+        [adjudicate(case, outcomes[trial, case_id]) for case_id, case in cases.items()]
+        for trial in repeats
+    ]
     rows = [row for trial in trials for row in trial]
     return {
         "version": 1,
@@ -217,7 +282,7 @@ def score_transcript(plan, transcript):
         "plan_sha256": digest(plan),
         "transcript_sha256": digest(transcript),
         "provider_origin_verified": False,
-        "declared_provider_request_ids": len(provider_ids),
+        "declared_provider_request_ids": provider_id_count,
         "api_calls_this_command": 0,
         "funding_receipts_posted": 0,
         "failed_attempts": failed_attempts,
@@ -241,11 +306,13 @@ def main():
     plan.add_argument("--condition", required=True, choices=PROMPTS)
     plan.add_argument("--repeats", default=1, type=int)
     fixture = sub.add_parser("fixture")
+    normalize = sub.add_parser("normalize")
+    normalize.add_argument("--capture", required=True)
     score = sub.add_parser("score")
     score.add_argument("--transcript", required=True)
-    for command in (fixture, score):
+    for command in (fixture, normalize, score):
         command.add_argument("--plan", required=True)
-    for command in (plan, fixture, score):
+    for command in (plan, fixture, normalize, score):
         command.add_argument("--out", required=True)
 
     args = parser.parse_args()
@@ -261,6 +328,8 @@ def main():
             )
         elif args.command == "fixture":
             result = fixture_transcript(read_json(args.plan))
+        elif args.command == "normalize":
+            result = normalize_capture(read_json(args.plan), read_json(args.capture))
         else:
             result = score_transcript(read_json(args.plan), read_json(args.transcript))
         write_json(args.out, result)
