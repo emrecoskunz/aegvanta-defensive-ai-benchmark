@@ -1,0 +1,265 @@
+"""Bind a provider study to its public protocol and saved pilot calibration."""
+
+import argparse
+import json
+import re
+from datetime import datetime
+from importlib.resources import files
+from itertools import product
+from pathlib import Path
+
+from aegvanta_bench.__main__ import write_json
+from aegvanta_bench.dataset import CONFIG, digest
+from aegvanta_bench.providers import PROMPTS
+from aegvanta_bench.run import protocol_hash
+from experiments.capture_calibration import fit_capture
+from experiments.offline_transcripts import SOURCE_KINDS, object_with_fields, read_json
+from experiments.study_budget import plan_study
+
+SETTINGS_FIELDS = {
+    "version",
+    "study_id",
+    "profile",
+    "source_kind",
+    "recorded_at_utc",
+    "evaluator_revision",
+    "calibration_repeats",
+    "custody",
+    "semantic_review_plan_sha256",
+}
+CUSTODY_FIELDS = {
+    "custodian_record_sha256",
+    "seed_commitment_sha256",
+    "observations_sha256",
+    "references_sha256",
+}
+PREREG_FIELDS = ("primary", "companion_endpoint", "secondary", "unit", "interval")
+GUIDES = ("docs/annotation.md", "docs/claim-review.md")
+COMPANION_SOURCES = (
+    "calibration_sensitivity.py",
+    "capture_calibration.py",
+    "offline_transcripts.py",
+    "provider_capture.py",
+    "study_budget.py",
+    "study_manifest.py",
+)
+
+
+def check_settings(settings):
+    object_with_fields(settings, SETTINGS_FIELDS, "study settings")
+    if type(settings["version"]) is not int or settings["version"] != 1:
+        raise ValueError("Unsupported study settings version")
+    if settings["profile"] not in CONFIG["experiments"]:
+        raise ValueError("Unknown study profile")
+    if settings["source_kind"] not in SOURCE_KINDS:
+        raise ValueError("Unknown study capture source")
+    if not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}", settings["study_id"]):
+        raise ValueError("Invalid study ID")
+    if not re.fullmatch(r"[0-9a-f]{40}", settings["evaluator_revision"]):
+        raise ValueError("An exact evaluator Git revision is required")
+    stamp = settings["recorded_at_utc"]
+    if not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", stamp):
+        raise ValueError("Declared study timestamp must use UTC YYYY-MM-DDTHH:MM:SSZ")
+    datetime.fromisoformat(stamp.removesuffix("Z") + "+00:00")
+    custody = settings["custody"]
+    object_with_fields(custody, CUSTODY_FIELDS, "dataset custody")
+    for value in (*custody.values(), settings["semantic_review_plan_sha256"]):
+        if not re.fullmatch(r"[0-9a-f]{64}", value):
+            raise ValueError("Declared commitments must be lowercase SHA-256 digests")
+    if custody["observations_sha256"] == custody["references_sha256"]:
+        raise ValueError("Observation and reference commitments must be distinct")
+
+
+def calibration_index(settings, design, sources):
+    arms = tuple(product(design["models"], design["conditions"]))
+    indexed = {}
+    capture_ids = set()
+    request_ids = set()
+    for plan, transcript, supplied_fit in sources:
+        fit = fit_capture(plan, transcript)
+        arm = (fit["model"], fit["condition"])
+        if arm not in arms or arm in indexed:
+            raise ValueError(
+                "Supply one calibration capture for each registered model and condition"
+            )
+        if (
+            fit["provider"] != settings["profile"]
+            or fit["source_kind"] != settings["source_kind"]
+            or fit["trial_count"] != settings["calibration_repeats"]
+        ):
+            raise ValueError(
+                "Calibration provider, source or repeat count differs from the study"
+            )
+        if digest(fit) != digest(supplied_fit):
+            raise ValueError(
+                "Fit receipt differs from its validated calibration artifacts"
+            )
+        if fit["capture_id"] in capture_ids:
+            raise ValueError("Study arms reuse a calibration capture ID")
+        capture_ids.add(fit["capture_id"])
+        assigned = {
+            row["provider_request_id"]
+            for row in transcript["records"]
+            if row["provider_request_id"] is not None
+        }
+        if assigned & request_ids:
+            raise ValueError("Study arms reuse a provider request ID")
+        request_ids.update(assigned)
+        indexed[arm] = {
+            "model": fit["model"],
+            "condition": fit["condition"],
+            "threshold": fit["in_sample"]["threshold"],
+            "fit_sha256": digest(fit),
+            "calibration_sha256": fit["calibration_sha256"],
+            "plan_sha256": fit["plan_sha256"],
+            "transcript_sha256": fit["transcript_sha256"],
+        }
+    if set(indexed) != set(arms):
+        raise ValueError("Study calibration coverage is incomplete")
+    return [indexed[arm] for arm in arms]
+
+
+def build_manifest(settings, sources):
+    check_settings(settings)
+    repeats = settings["calibration_repeats"]
+    design = plan_study(settings["profile"], calibration_repeats=repeats)
+    if repeats == 0:
+        raise ValueError(
+            "A study manifest requires a positive calibration repeat count"
+        )
+    calibrations = calibration_index(settings, design, sources)
+    raw_prereg = (
+        files("aegvanta_bench").joinpath("prereg-v1.json").read_text(encoding="utf-8")
+    )
+    prereg = json.loads(raw_prereg)
+    directory = Path(__file__).resolve().parent
+    manifest = {
+        "version": 1,
+        "purpose": "provider_study_preflight",
+        "settings": {**settings, "custody": dict(settings["custody"])},
+        "design": {
+            key: design[key]
+            for key in (
+                "models",
+                "conditions",
+                "variants",
+                "held_out_family_count",
+                "repeats",
+                "main_calls",
+                "calibration",
+                "calls_before_retry_reserve",
+                "public_design_sha256",
+                "planning_scope_sha256",
+            )
+        },
+        "evaluator_protocol_sha256": protocol_hash(),
+        "companion_source_sha256": digest(
+            {
+                name: (directory / name).read_text(encoding="utf-8")
+                for name in COMPANION_SOURCES
+            }
+        ),
+        "preregistration_sha256": digest(prereg),
+        "metrics": {key: prereg[key] for key in PREREG_FIELDS},
+        "prompts_sha256": {name: digest(text) for name, text in PROMPTS.items()},
+        "review_guides_sha256": {
+            name: digest((directory.parent / name).read_text(encoding="utf-8"))
+            for name in GUIDES
+        },
+        "calibration": calibrations,
+        "verification": {
+            "provider_origin_verified": False,
+            "independent_review_verified": False,
+            "custody_verified": False,
+            "execution_authorized": False,
+            "api_calls_this_command": 0,
+            "held_out_cases_loaded": 0,
+        },
+    }
+    return {**manifest, "manifest_sha256": digest(manifest)}
+
+
+def verify_manifest(manifest, settings, sources):
+    expected = build_manifest(settings, sources)
+    if digest(manifest) != digest(expected):
+        raise ValueError(
+            "Manifest differs from the current protocol and supplied pilot artifacts"
+        )
+    return expected["manifest_sha256"]
+
+
+def check_separation(openai, anthropic):
+    inputs = {"openai": openai, "anthropic": anthropic}
+    for profile, manifest in inputs.items():
+        content = {
+            key: value for key, value in manifest.items() if key != "manifest_sha256"
+        }
+        if digest(content) != manifest["manifest_sha256"]:
+            raise ValueError("Study manifest digest differs from its declared content")
+        check_settings(manifest["settings"])
+        if (
+            manifest["purpose"] != "provider_study_preflight"
+            or manifest["settings"]["profile"] != profile
+            or manifest["design"]["held_out_family_count"]
+            != CONFIG["experiments"][profile]["held_out"]
+        ):
+            raise ValueError(
+                "Supply the registered OpenAI and Anthropic manifests in order"
+            )
+    first, second = openai["settings"], anthropic["settings"]
+    if first["study_id"] == second["study_id"]:
+        raise ValueError("Separate provider studies require distinct study IDs")
+    protected = ("seed_commitment_sha256", "observations_sha256", "references_sha256")
+    shared = {first["custody"][key] for key in protected} & {
+        second["custody"][key] for key in protected
+    }
+    if shared:
+        raise ValueError("Provider studies reuse a declared seed or dataset commitment")
+    return {
+        "version": 1,
+        "purpose": "declared_commitment_separation",
+        "manifest_sha256": {
+            profile: manifest["manifest_sha256"] for profile, manifest in inputs.items()
+        },
+        "dataset_disjointness_verified": False,
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    build = commands.add_parser("build")
+    verify = commands.add_parser("verify")
+    for command in (build, verify):
+        command.add_argument("--settings", required=True)
+        command.add_argument(
+            "--calibration",
+            nargs=3,
+            action="append",
+            required=True,
+            metavar=("PLAN", "TRANSCRIPT", "FIT"),
+        )
+    build.add_argument("--out", required=True)
+    verify.add_argument("--manifest", required=True)
+    separation = commands.add_parser("check-separation")
+    separation.add_argument("--openai", required=True)
+    separation.add_argument("--anthropic", required=True)
+    separation.add_argument("--out", required=True)
+    args = parser.parse_args()
+    try:
+        if args.command == "check-separation":
+            result = check_separation(read_json(args.openai), read_json(args.anthropic))
+            write_json(args.out, result)
+            return
+        settings = read_json(args.settings)
+        sources = (tuple(read_json(path) for path in arm) for arm in args.calibration)
+        if args.command == "build":
+            write_json(args.out, build_manifest(settings, sources))
+        else:
+            print(verify_manifest(read_json(args.manifest), settings, sources))
+    except (ValueError, KeyError, TypeError, OSError, RecursionError) as error:
+        parser.exit(2, f"{parser.prog}: {error}\n")
+
+
+if __name__ == "__main__":
+    main()

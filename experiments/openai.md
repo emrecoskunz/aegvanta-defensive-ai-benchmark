@@ -13,3 +13,4 @@
 Only an award decision identifying the funded activity can establish a chargeable program. Attribute each provider request to exactly one program. A subscription or application receipt does not by itself establish a research API budget.
 
 Use the [prospective budget planner](../docs/study-budget.md) to derive the counts from the public design before adding dated resource assumptions.
+Use a separate [provider study manifest](../docs/study-manifest.md) for the two OpenAI prompt conditions and their calibration artifacts.

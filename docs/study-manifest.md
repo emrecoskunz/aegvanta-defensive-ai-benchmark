@@ -1,0 +1,46 @@
+# Provider study manifest
+
+Build a separate manifest for each registered provider profile before final collection. The manifest brings together the public study design, exact prompt digests, endpoint definitions, evaluator code, blinded review guides, and the cutoff for each model and condition. The command rebuilds each cutoff from saved [pilot calibration artifacts](offline-transcripts.md#fit-and-verify-a-saved-calibration-cutoff). It receives only the final-data commitments and never opens the final observations, references or seed.
+
+## Study settings
+
+Supply one version 1 JSON object with the following fields. Use private settings and artifacts for a real study.
+
+| Field | Value |
+| --- | --- |
+| `study_id` | Stable identifier for this study record |
+| `profile` | `openai` or `anthropic` |
+| `source_kind` | `synthetic_fixture` for a rehearsal or `provider_export` for declared saved provider artifacts |
+| `recorded_at_utc` | Declared record time in YYYY-MM-DDTHH:MM:SSZ form |
+| `evaluator_revision` | The full Git commit of the source checkout used for the preflight |
+| `calibration_repeats` | Positive repeat count per model and condition, matching each capture plan |
+| `semantic_review_plan_sha256` | SHA-256 of the exact bytes of the privately retained review plan |
+| `custody` | Object with the four lowercase SHA-256 digests described below |
+
+The custody record contains `custodian_record_sha256` for the exact bytes of the custodian's dated record, `observations_sha256` for the exact bytes of the private observations artifact, and `references_sha256` for the exact bytes of the separate private reference artifact. `seed_commitment_sha256` uses the benchmark's `digest(seed.hex())` convention with raw seed bytes. Have the custodian supply these commitments separately for each provider. Keep originals, keys, and their access records under private custody.
+
+## Build and verify
+
+The current OpenAI profile needs the two condition captures for its registered model. Anthropic needs both condition captures for each of its two registered models. Provide one `--calibration` triplet per arm, including its plan, normalized transcript and fit receipt. The order of the triplets does not affect the manifest.
+
+```sh
+python -m experiments.study_manifest build --settings private/openai-settings.json \
+  --calibration private/standard-plan.json private/standard-transcript.json private/standard-fit.json \
+  --calibration private/grounded-plan.json private/grounded-transcript.json private/grounded-fit.json \
+  --out private/openai-manifest.json
+
+python -m experiments.study_manifest verify --settings private/openai-settings.json \
+  --calibration private/standard-plan.json private/standard-transcript.json private/standard-fit.json \
+  --calibration private/grounded-plan.json private/grounded-transcript.json private/grounded-fit.json \
+  --manifest private/openai-manifest.json
+```
+
+Verification rebuilds the manifest and prints its digest only after all fields match. Rebuild from the recorded evaluator revision. The manifest binds the actual protocol and companion source digests, while the revision and date fields are operator declarations. The preflight also detects a missing arm, a changed cutoff or repeated provider request IDs. It stores calibration digests and cutoffs without exposing raw responses or request IDs.
+
+After verifying each manifest, check that the two records declare distinct study IDs and distinct seed, observation and reference commitments.
+
+```sh
+python -m experiments.study_manifest check-separation --openai private/openai-manifest.json --anthropic private/anthropic-manifest.json --out private/separation.json
+```
+
+The separation check compares commitments and cannot establish that the underlying datasets are disjoint. Independently verify custody, provider origin, reviewer independence, timestamps and funding in the study register. The manifest records execution authorization as false. Keep synthetic rehearsals separate from provider exports. No model call or held-out data access occurs during preflight.

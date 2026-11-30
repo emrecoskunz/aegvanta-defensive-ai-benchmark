@@ -30,6 +30,8 @@ Before final evaluation, retain the exact protocol hash, condition, evaluator re
 
 Derive call counts and an optional cost estimate for each provider with the [prospective budget planner](study-budget.md). It uses public profile metadata without loading study cases.
 
+Build and verify a separate [provider study manifest](study-manifest.md) for the saved pilot calibration, registered prompts and metrics, and declared private data commitments. The manifest supports local reproducibility checks before final collection.
+
 ```sh
 python -m aegvanta_bench freeze --profile anthropic --provider baseline --condition grounded --seed-file private/study.seed --out private/freeze.json
 python -m aegvanta_bench run --profile anthropic --partition held_out --provider baseline --condition grounded --seed-file private/study.seed --freeze-file private/freeze.json --out private/final.json
