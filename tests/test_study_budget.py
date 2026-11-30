@@ -1,8 +1,8 @@
 import unittest
-from decimal import Decimal
+from decimal import Decimal, localcontext
 from unittest.mock import patch
 
-from experiments.study_budget import plan_study
+from experiments.study_budget import estimate_cost, plan_study
 
 
 def fictitious_assumptions(models):
@@ -62,6 +62,30 @@ class StudyBudgetTests(unittest.TestCase):
         self.assertFalse(
             plan_study("openai", assumptions)["cost_estimate"]["within_supplied_budget"]
         )
+
+    def test_cost_above_budget_cannot_round_down_to_the_boundary(self):
+        models = ["first", "second"]
+        assumptions = fictitious_assumptions(models)
+        assumptions["budget_usd"] = "1"
+        for model, rate in zip(models, ("1", "1e-28")):
+            assumptions["models"][model].update(
+                input_token_cap=1_000_000,
+                input_usd_per_million=rate,
+                output_token_cap=0,
+                retry_reserve=0,
+            )
+        with localcontext() as context:
+            context.prec = 4
+            result = estimate_cost(models, 1, assumptions)
+        self.assertEqual(
+            Decimal(result["estimated_gross_usd"]),
+            Decimal("1.0000000000000000000000000001"),
+        )
+        self.assertFalse(result["within_supplied_budget"])
+
+        assumptions["models"]["second"]["input_usd_per_million"] = "1e-10000"
+        with self.assertRaises(ArithmeticError):
+            estimate_cost(models, 1, assumptions)
 
     def test_rejects_cross_profile_rates_and_invalid_values(self):
         openai = plan_study("openai")["models"]

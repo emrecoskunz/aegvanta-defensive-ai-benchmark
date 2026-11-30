@@ -3,7 +3,7 @@
 import argparse
 import json
 from datetime import date
-from decimal import Decimal, InvalidOperation
+from decimal import Context, Decimal, Inexact, InvalidOperation, localcontext
 from importlib.resources import files
 
 from aegvanta_bench.__main__ import write_json
@@ -20,6 +20,7 @@ MODEL_COST_FIELDS = {
     "rates_url",
     "rates_as_of",
 }
+MAX_COST_PRECISION = 4096
 
 
 def nonnegative_integer(value):
@@ -40,12 +41,38 @@ def nonnegative_decimal(value):
     return amount
 
 
+def exact_costs(terms_by_model):
+    terms = [
+        (tokens, rate)
+        for model_terms in terms_by_model.values()
+        for tokens, rate in model_terms
+    ]
+    if not terms:
+        return dict.fromkeys(terms_by_model, Decimal(0)), Decimal(0)
+
+    lowest_place = min(rate.as_tuple().exponent for _, rate in terms)
+    highest_place = max(
+        tokens.adjusted() + rate.adjusted() + 1 for tokens, rate in terms
+    )
+    # Allow for the product and for carries when summing all rates.
+    precision = highest_place - lowest_place + len(str(len(terms))) + 1
+    with localcontext(Context(prec=min(precision, MAX_COST_PRECISION))) as context:
+        # An amount that cannot be calculated exactly must not qualify for spending.
+        context.traps[Inexact] = True
+        amounts = {
+            model: sum((tokens * rate for tokens, rate in model_terms), Decimal(0))
+            / Decimal(1_000_000)
+            for model, model_terms in terms_by_model.items()
+        }
+        return amounts, sum(amounts.values(), Decimal(0))
+
+
 def estimate_cost(models, core_calls_per_model, assumptions):
     object_with_fields(assumptions, {"budget_usd", "models"}, "cost assumptions")
     budget = nonnegative_decimal(assumptions["budget_usd"])
     object_with_fields(assumptions["models"], set(models), "model cost assumptions")
     calculations = {}
-    total = Decimal(0)
+    terms_by_model = {}
     for model in models:
         settings = assumptions["models"][model]
         object_with_fields(settings, MODEL_COST_FIELDS, "model cost fields")
@@ -65,20 +92,26 @@ def estimate_cost(models, core_calls_per_model, assumptions):
         ):
             raise ValueError("Pricing date must use YYYY-MM-DD")
         attempts = core_calls_per_model + retries
-        amount = (
-            attempts
-            * (input_cap * input_rate + output_cap * output_rate)
-            / Decimal(1_000_000)
-        )
-        total += amount
+        input_tokens = attempts * input_cap
+        output_tokens = attempts * output_cap
+        terms_by_model[model] = [
+            (Decimal(tokens), rate)
+            for tokens, rate in (
+                (input_tokens, input_rate),
+                (output_tokens, output_rate),
+            )
+            if tokens and rate
+        ]
         calculations[model] = {
             "main_calls": core_calls_per_model,
             "attempts_with_reserve": attempts,
-            "budgeted_input_tokens": attempts * input_cap,
-            "budgeted_output_tokens": attempts * output_cap,
-            "estimated_gross_usd": str(amount),
+            "budgeted_input_tokens": input_tokens,
+            "budgeted_output_tokens": output_tokens,
             "assumptions": settings,
         }
+    amounts, total = exact_costs(terms_by_model)
+    for model, amount in amounts.items():
+        calculations[model]["estimated_gross_usd"] = str(amount)
     return {
         "pricing_mode": "supplied_uncached_text_token_rates",
         "budget_usd": str(budget),

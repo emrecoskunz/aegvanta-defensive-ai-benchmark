@@ -19,3 +19,5 @@ If the study's token caps and rates have been documented, add `--assumptions pri
 | `rates_url`, `rates_as_of` | Pricing source and observation date in YYYY-MM-DD form |
 
 The tool multiplies the per-attempt token caps by the main calls and explicit retry reserve, then applies the supplied rates with decimal arithmetic. The estimate covers the supplied uncached text-token assumptions. Account-specific discounts, pricing tiers, cache charges, regional adjustments, tool charges and taxes require their own accounting. Without assumptions the estimate is null. The command makes no provider call, grants no spending permission and records no usage or funding receipt. Reconcile real usage separately after authorized execution. [Usage and funding attribution](accounting.md)
+
+The budget comparison uses the exact total across models. If the supplied magnitudes exceed the available arithmetic precision, the command exits with an error before writing an estimate.
