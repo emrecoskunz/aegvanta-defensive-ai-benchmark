@@ -4,6 +4,7 @@ from unittest.mock import patch
 
 from aegvanta_bench.dataset import digest, pilot_cases
 from aegvanta_bench.providers import Baseline
+from experiments.capture_calibration import fit_capture
 from experiments.offline_transcripts import (
     ADAPTERS,
     make_plan,
@@ -12,13 +13,17 @@ from experiments.offline_transcripts import (
 )
 
 
-def synthetic_capture(provider, source_kind="synthetic_fixture"):
+def synthetic_capture(
+    provider, source_kind="synthetic_fixture", *, partition="development"
+):
     model = "fixture-model-1"
     condition = "grounded"
-    plan = make_plan(source_kind, "fixture-run", provider, model, condition, 1)
+    plan = make_plan(
+        source_kind, "fixture-run", provider, model, condition, 1, partition=partition
+    )
     adapter = ADAPTERS[provider]()
     records = []
-    for index, case in enumerate(pilot_cases("development")):
+    for index, case in enumerate(pilot_cases(partition)):
         text = Baseline().predict(case.observation, condition)
         if provider == "openai":
             body = {
@@ -74,6 +79,25 @@ def synthetic_capture(provider, source_kind="synthetic_fixture"):
 
 
 class ProviderCaptureTests(unittest.TestCase):
+    def test_both_api_body_shapes_produce_calibration_receipts_offline(self):
+        for provider in ("openai", "anthropic"):
+            with self.subTest(provider=provider):
+                plan, capture = synthetic_capture(provider, partition="calibration")
+                capture["records"][0]["response"] = None
+                with patch(
+                    "socket.socket", side_effect=AssertionError("socket created")
+                ):
+                    transcript = normalize_capture(
+                        plan, capture, partition="calibration"
+                    )
+                    result = fit_capture(plan, transcript)
+                self.assertEqual(result["in_sample"]["threshold"], 0.95)
+                self.assertEqual(result["in_sample"]["fit_support"]["cases"], 18)
+                self.assertEqual(result["failed_attempts"], 1)
+                self.assertEqual(result["invalid_outputs"], 1)
+                self.assertEqual(result["api_calls_this_command"], 0)
+                self.assertFalse(result["provider_origin_verified"])
+
     def test_openai_scoring_uses_only_final_text(self):
         plan, capture = synthetic_capture("openai")
         with (

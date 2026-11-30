@@ -24,6 +24,8 @@ The event envelopes use selected Windows fields and a fictional Wazuh custom dec
 
 Use development families for prompt work and the six calibration families to fit the confidence threshold. The acceptable empirical selective error is predeclared as 0.10. Among observed confidence cutoffs that satisfy it, select the one accepting the most decisive predictions. If none qualifies, the policy defers all cases. Coverage and risk are scored separately from the original three-class predictions. Calibration-fold performance is in-sample for that cutoff.
 
+Fit a model's cutoff from its [saved calibration capture](offline-transcripts.md#fit-and-verify-a-saved-calibration-cutoff) under the exact model, prompt condition and protocol intended for subsequent evaluation. Retain the fit receipt with the experiment record. Transfer to development is an exploratory diagnostic.
+
 Before final evaluation, retain the exact protocol hash, condition, evaluator revision, model ID, budget, rates, repeat count and date in the relevant study record. Use a separate private random seed of at least 32 bytes per study. A designated evaluator keeps the seed and detailed final outputs out of prompt development. The offline harness supports the following commands for final evaluation after the study freeze.
 
 Derive call counts and an optional cost estimate for each provider with the [prospective budget planner](study-budget.md). It uses public profile metadata without loading study cases.

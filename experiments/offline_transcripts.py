@@ -1,4 +1,4 @@
-"""Prepare and score previously captured development transcripts offline."""
+"""Prepare public pilot capture plans and replay saved transcripts offline."""
 
 import argparse
 import json
@@ -19,6 +19,10 @@ SOURCE_KINDS = ("synthetic_fixture", "provider_export")
 MAX_REPEATS = 20
 MAX_OUTPUT_CHARS = 8192
 PAIRED_CONDITIONS = ("standard", "grounded")
+PARTITION_DIGESTS = {
+    "development": "development_sha256",
+    "calibration": "calibration_sha256",
+}
 MATCHED_PLAN_FIELDS = (
     "partition",
     "provider",
@@ -38,7 +42,6 @@ PLAN_FIELDS = {
     "condition",
     "repeats",
     "protocol_sha256",
-    "development_sha256",
     "prompt_sha256",
     "requests",
 }
@@ -77,7 +80,18 @@ def read_json(path):
     return decode_json(read_json_bytes(path))
 
 
-def make_plan(source_kind, capture_id, provider, model, condition, repeats):
+def make_plan(
+    source_kind,
+    capture_id,
+    provider,
+    model,
+    condition,
+    repeats,
+    *,
+    partition="development",
+):
+    if partition not in PARTITION_DIGESTS:
+        raise ValueError("Capture plans require a public pilot partition")
     if (
         source_kind not in SOURCE_KINDS
         or provider not in ADAPTERS
@@ -91,11 +105,11 @@ def make_plan(source_kind, capture_id, provider, model, condition, repeats):
             r"[A-Za-z0-9_.:/-]{1,160}", value
         ):
             raise ValueError("Invalid capture ID or model")
-    cases = pilot_cases("development")
+    cases = pilot_cases(partition)
     adapter = ADAPTERS[provider]()
     return {
         "version": 1,
-        "partition": "pilot/development",
+        "partition": f"pilot/{partition}",
         "source_kind": source_kind,
         "capture_id": capture_id,
         "provider": provider,
@@ -103,7 +117,7 @@ def make_plan(source_kind, capture_id, provider, model, condition, repeats):
         "condition": condition,
         "repeats": repeats,
         "protocol_sha256": protocol_hash(),
-        "development_sha256": digest(
+        PARTITION_DIGESTS[partition]: digest(
             [(case.case_id, case.observation) for case in cases]
         ),
         "prompt_sha256": digest(PROMPTS[condition]),
@@ -114,8 +128,10 @@ def make_plan(source_kind, capture_id, provider, model, condition, repeats):
     }
 
 
-def verify_plan(plan):
-    object_with_fields(plan, PLAN_FIELDS, "plan")
+def verify_plan(plan, *, partition="development"):
+    if partition not in PARTITION_DIGESTS:
+        raise ValueError("Capture plans require a public pilot partition")
+    object_with_fields(plan, PLAN_FIELDS | {PARTITION_DIGESTS[partition]}, "plan")
     expected = make_plan(
         *(
             plan[key]
@@ -127,10 +143,13 @@ def verify_plan(plan):
                 "condition",
                 "repeats",
             )
-        )
+        ),
+        partition=partition,
     )
     if digest(expected) != digest(plan):
-        raise ValueError("Plan does not match this benchmark and development partition")
+        raise ValueError(
+            f"Plan does not match this benchmark and {partition} partition"
+        )
 
 
 def check_plan_pair(standard, grounded):
@@ -155,8 +174,8 @@ def check_disjoint_request_ids(standard, grounded):
         raise ValueError("The capture arms reuse a provider request ID")
 
 
-def fixture_transcript(plan):
-    verify_plan(plan)
+def fixture_transcript(plan, *, partition="development"):
+    verify_plan(plan, partition=partition)
     if plan["source_kind"] != "synthetic_fixture":
         raise ValueError("Fixture generation requires a synthetic plan")
     provider = Mock()
@@ -170,7 +189,7 @@ def fixture_transcript(plan):
             "provider_request_id": None,
         }
         for trial in range(1, plan["repeats"] + 1)
-        for case in pilot_cases("development")
+        for case in pilot_cases(partition)
     ]
     return {"version": 1, "plan_sha256": digest(plan), "records": records}
 
@@ -245,8 +264,8 @@ def validate_transcript(plan, transcript):
     return outcomes, len(provider_ids), failed_attempts
 
 
-def normalize_capture(plan, capture):
-    verify_plan(plan)
+def normalize_capture(plan, capture, *, partition="development"):
+    verify_plan(plan, partition=partition)
     object_with_fields(capture, {"version", "plan_sha256", "records"}, "capture")
     if type(capture["version"]) is not int or capture["version"] != 1:
         raise ValueError("Unsupported capture version")
@@ -300,10 +319,10 @@ def normalize_capture(plan, capture):
     return transcript
 
 
-def adjudicated_trials(plan, transcript):
-    verify_plan(plan)
+def adjudicated_trials(plan, transcript, *, partition="development"):
+    verify_plan(plan, partition=partition)
     outcomes, provider_id_count, failed_attempts = validate_transcript(plan, transcript)
-    cases = {case.case_id: case for case in pilot_cases("development")}
+    cases = {case.case_id: case for case in pilot_cases(partition)}
     repeats = range(1, plan["repeats"] + 1)
 
     trials = [
@@ -357,6 +376,10 @@ def main():
     score.add_argument("--transcript", required=True)
     for command in (fixture, normalize, score):
         command.add_argument("--plan", required=True)
+    for command in (plan, fixture, normalize):
+        command.add_argument(
+            "--partition", choices=PARTITION_DIGESTS, default="development"
+        )
     for command in (plan, fixture, normalize, score):
         command.add_argument("--out", required=True)
 
@@ -370,11 +393,14 @@ def main():
                 args.model,
                 args.condition,
                 args.repeats,
+                partition=args.partition,
             )
         elif args.command == "fixture":
-            result = fixture_transcript(read_json(args.plan))
+            result = fixture_transcript(read_json(args.plan), partition=args.partition)
         elif args.command == "normalize":
-            result = normalize_capture(read_json(args.plan), read_json(args.capture))
+            result = normalize_capture(
+                read_json(args.plan), read_json(args.capture), partition=args.partition
+            )
         else:
             result = score_transcript(read_json(args.plan), read_json(args.transcript))
         write_json(args.out, result)

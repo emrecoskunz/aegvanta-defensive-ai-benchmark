@@ -1,6 +1,6 @@
 # Offline transcript replay
 
-Use this companion experiment to score a captured run against the public development partition. It imports local JSON artifacts. Acquisition and provider authentication are separate work, and this experiment makes zero network calls. It accesses no evaluation seed or held-out observation. Plan and replay must use the same evaluator digest. See [runtime digest and threshold fit](validation.md) for what the digest covers.
+Use this companion experiment to score a captured run against the public development partition or fit a cutoff from the public calibration partition. It imports local JSON artifacts. Acquisition and provider authentication are separate work, and this experiment makes zero network calls. It accesses no evaluation seed or held-out observation. Plan and replay must use the same evaluator digest. See [runtime digest and threshold fit](validation.md) for what the digest covers.
 
 ## Exercise the pipeline with a synthetic fixture
 
@@ -22,7 +22,7 @@ Prepare a JSON capture with keys `version`, `plan_sha256` and `records`. Version
 
 | Key | Meaning |
 | --- | --- |
-| `trial` and `case_id` | The planned repeat index and development case |
+| `trial` and `case_id` | The planned repeat index and public pilot case |
 | `request` | The saved outbound JSON body. Keep credentials and HTTP headers outside this field. Its canonical digest must equal the plan's request digest. |
 | `provider_request_id` | The provider's HTTP request identifier. Use the actual captured header value. A capture with no response body and no assigned identifier can use null. |
 | `response` | The saved successful HTTP response body, or null for an acquisition or HTTP error. Preserve original error data separately. |
@@ -43,7 +43,7 @@ Record one entry for every case and trial, even if acquisition failed. An entry 
 | Key | Meaning |
 | --- | --- |
 | `trial` | Integer from 1 through the planned repeat count |
-| `case_id` | Development case ID in the plan |
+| `case_id` | Case ID in the plan |
 | `request_sha256` | Digest of the submitted adapter request as in the plan |
 | `status` | `response` for captured response text or `failed` for an acquisition failure |
 | `output` | Captured decision JSON as text, or null with `failed` |
@@ -69,3 +69,23 @@ Every delta is the grounded rate minus the standard rate. Read unsupported asser
 The 95% percentile intervals use 2,000 paired bootstrap draws with seed 604. Each draw samples whole families, carrying both conditions, all variants and all repeats together. Unsupported-assertion rates are micro-averaged over the claims within that arm. If either arm emits zero valid claims in a draw, its unsupported-assertion delta is undefined. The report records the number of defined draws and uses null when no interval can be estimated.
 
 This is an exploratory development contrast. Matching local case and trial records does not establish randomization, provider origin or equal acquisition conditions. The comparison neither reads held-out inputs nor changes the frozen protocol. Report synthetic and declared provider captures separately.
+
+## Fit and verify a saved calibration cutoff
+
+Select `--partition calibration` when creating a calibration plan and when running `fixture` or `normalize` against it. Keep one plan and transcript for each exact model and prompt condition. The plan covers the 18 public calibration cases per repeat and records the calibration observation fingerprint. Existing development plans keep their original format.
+
+```sh
+python -m experiments.offline_transcripts plan --partition calibration --source-kind synthetic_fixture --capture-id example-calibration --provider openai --model fixture-only --condition grounded --out runs/calibration-plan.json
+python -m experiments.offline_transcripts fixture --partition calibration --plan runs/calibration-plan.json --out runs/calibration.json
+python -m experiments.capture_calibration fit --calibration-plan runs/calibration-plan.json --calibration-transcript runs/calibration.json --out runs/calibration-fit.json
+```
+
+The fit receipt links the cutoff to canonical digests of the saved plan and complete transcript. It records failed attempts, invalid outputs, the in-sample error and coverage, and the leave-one-family-out sensitivity. Each omitted family includes all of its variants and repeats. When no cutoff satisfies the empirical risk rule, the cutoff is null and the selective policy defers every case.
+
+A separate development capture with the matching model, prompt condition, protocol and source kind can test how the saved cutoff transfers. The command recomputes the receipt from the original calibration artifacts, checks family and provider request ID separation, and reports both pre-threshold and post-threshold outcomes. The report marks the transfer as exploratory because development may have informed prompt selection. A passing transfer supplies no guarantee about final cases or production systems.
+
+```sh
+python -m experiments.capture_calibration transfer --fit-receipt runs/calibration-fit.json --calibration-plan runs/calibration-plan.json --calibration-transcript runs/calibration.json --development-plan runs/replay-plan.json --development-transcript runs/replay-transcript.json --out runs/threshold-transfer.json
+```
+
+Retain the fit receipt, original artifacts and evaluator revision with the relevant experiment's private records. Actual provider origin requires independent acquisition evidence. Use the public pilot calibration data for fitting and reserve the held-out material for the separately frozen evaluation.
