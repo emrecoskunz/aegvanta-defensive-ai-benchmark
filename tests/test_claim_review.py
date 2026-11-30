@@ -1,0 +1,140 @@
+import json
+import unittest
+from hashlib import sha256
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from experiments.claim_review import comparison, issue, prepare
+from experiments.offline_transcripts import fixture_transcript, make_plan
+
+
+class ClaimReviewTests(unittest.TestCase):
+    def setUp(self):
+        self.plan = make_plan(
+            "synthetic_fixture", "blind", "openai", "fixture-only", "grounded", 2
+        )
+        self.transcript = fixture_transcript(self.plan)
+
+    def test_review_retains_all_slots_and_masks_unknown_citations(self):
+        records = self.transcript["records"]
+        records[0].update(status="failed", output=None)
+        records[1]["output"] = "broken json"
+        records[2]["output"] = records[2]["output"].replace(
+            json.loads(records[2]["output"])["claims"][0]["evidence_ids"][0],
+            "E-ffffffffffffffff",
+        )
+        packet, custody = prepare(self.plan, self.transcript, 1)
+        self.assertEqual(
+            custody["counts"],
+            {
+                "planned": 72,
+                "failed": 1,
+                "invalid_prediction": 1,
+                "valid_prediction": 70,
+            },
+        )
+        self.assertEqual(len(packet["items"]), 140)
+        self.assertEqual(len(packet["observations"]), 70)
+        self.assertEqual(len(prepare(self.plan, self.transcript, 2)[0]["items"]), 144)
+        packet_text = json.dumps(packet)
+        for hidden in (
+            "provider",
+            "confidence",
+            "decision",
+            "machine_supported",
+            "unverified_handoff",
+            "E-ffffffffffffffff",
+            records[2]["case_id"],
+        ):
+            self.assertNotIn(hidden, packet_text)
+        missing = []
+        for row in packet["items"]:
+            local = {
+                record["id"]
+                for record in packet["observations"][row["observation"]]["evidence"]
+            }
+            if not set(row["citations"]) <= local:
+                missing.append(row["item"])
+        self.assertEqual(len(missing), 2)
+        self.assertTrue(
+            all(
+                not custody["references"][item]["citations_resolved"]
+                for item in missing
+            )
+        )
+
+    def _issue(self, root):
+        issue(self.plan, self.transcript, 1, root)
+        packet, custodian, first, second = (
+            root / name
+            for name in ("packet.json", "custodian.json", "A.json", "B.json")
+        )
+        args = (
+            packet,
+            custodian,
+            first,
+            second,
+            sha256(packet.read_bytes()).hexdigest(),
+            sha256(custodian.read_bytes()).hexdigest(),
+            "synthetic_fixture",
+        )
+        return args
+
+    def test_agreement_distinguishes_valid_citation_from_support(self):
+        with TemporaryDirectory() as tmp:
+            packet, _, first, second, *_ = args = self._issue(Path(tmp) / "packet")
+            items = json.loads(packet.read_bytes())["items"]
+            ratings = [
+                {
+                    "item": item["item"],
+                    "judgment": "unestablished"
+                    if item["predicate"] == "confirmed_compromise"
+                    else "supported",
+                    "rationale": "private test rationale",
+                }
+                for item in items
+            ]
+            first.write_text(json.dumps(ratings), encoding="utf-8")
+            changed = next(row for row in ratings if row["judgment"] == "unestablished")
+            changed["judgment"] = "supported"
+            second.write_text(json.dumps(list(reversed(ratings))), encoding="utf-8")
+            report = comparison(*args)
+            self.assertEqual(
+                (report["claim_count"], report["all_citations_resolve_count"]),
+                (144, 144),
+            )
+            self.assertEqual(report["claim_families"], 24)
+            self.assertEqual(report["reviewer_agreement"]["agreement_count"], 143)
+            first_counts = report["machine_comparisons"]["first"]["cross_tabulation"]
+            self.assertEqual(first_counts["unsupported"]["unsupported"], 72)
+            self.assertEqual(
+                report["machine_comparisons"]["second"]["agreement_count"], 143
+            )
+            self.assertEqual(
+                report["disagreements"],
+                [{"item": changed["item"], "predicate": "confirmed_compromise"}],
+            )
+            self.assertNotIn("private test rationale", json.dumps(report))
+            self.assertFalse(report["human_independence_verified"])
+            self.assertEqual(report["transcript_source"], "synthetic_fixture")
+            second.write_text(json.dumps(ratings[:-1]), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "one semantic rating"):
+                comparison(*args)
+            first.write_text("[]", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "Custodian digest"):
+                comparison(*args[:5], "0" * 64, args[6])
+            with self.assertRaisesRegex(ValueError, "Packet digest"):
+                comparison(*args[:4], "0" * 64, *args[5:])
+
+    def test_entirely_failed_trial_remains_reportable(self):
+        for row in self.transcript["records"]:
+            row.update(status="failed", output=None)
+        with TemporaryDirectory() as tmp:
+            _, _, first, second, *_ = args = self._issue(Path(tmp) / "packet")
+            first.write_text("[]", encoding="utf-8")
+            second.write_text("[]", encoding="utf-8")
+            result = comparison(*args)
+            self.assertEqual(result["response_counts"]["failed"], 72)
+            self.assertEqual(result["claim_count"], 0)
+            self.assertIsNone(result["reviewer_agreement"])
+            self.assertIsNone(result["machine_comparisons"])

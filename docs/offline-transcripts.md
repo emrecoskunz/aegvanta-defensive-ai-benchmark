@@ -52,3 +52,5 @@ Record one entry for every case and trial, even if acquisition failed. An entry 
 The score command rejects missing or duplicate case-trial slots, duplicate provider IDs, and mismatched plans or requests. It counts failed attempts and malformed results in the denominator and emits per-trial metrics and family-cluster intervals. It does not copy raw output or request IDs into the report.
 
 The digest checks establish consistency between local artifacts and the current benchmark, while provider origin remains independently unverified. A successful import is not evidence of an authorized or billable model call. The scoring command posts no funding receipts. If independently verified receipts exist, post them through the documented metering command under the applicable study and program. [Accounting documentation](accounting.md)
+
+Use the normalized plan and transcript for [blinded human review of individual assertions](claim-review.md).

@@ -39,7 +39,7 @@ def object_with_fields(value, fields, name):
         raise ValueError(f"Invalid {name} fields")
 
 
-def read_json(path):
+def decode_json(content):
     def unique(pairs):
         result = dict(pairs)
         if len(result) != len(pairs):
@@ -49,14 +49,22 @@ def read_json(path):
     def invalid_constant(_):
         raise ValueError("Nonfinite JSON constant")
 
+    return json.loads(
+        content, object_pairs_hook=unique, parse_constant=invalid_constant
+    )
+
+
+def read_json_bytes(path):
     with Path(path).open("rb") as stream:
         limit = 200 * 1024 * 1024
         content = stream.read(limit + 1)
     if len(content) > limit:
-        raise ValueError("Transcript artifact exceeds 200 MiB")
-    return json.loads(
-        content, object_pairs_hook=unique, parse_constant=invalid_constant
-    )
+        raise ValueError("JSON artifact exceeds 200 MiB")
+    return content
+
+
+def read_json(path):
+    return decode_json(read_json_bytes(path))
 
 
 def make_plan(source_kind, capture_id, provider, model, condition, repeats):

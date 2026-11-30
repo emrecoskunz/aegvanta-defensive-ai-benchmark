@@ -11,7 +11,7 @@ from pathlib import Path
 
 from .dataset import LABELS, pilot_cases
 
-COMPROMISE_RATINGS = ("supported", "contradicted", "unestablished")
+SUPPORT_RATINGS = ("supported", "contradicted", "unestablished")
 REVIEW_SOURCES = ("synthetic_fixture", "declared_human")
 
 
@@ -94,7 +94,7 @@ def validate_ratings(available, entries):
         ids = row.get("evidence_ids")
         if (
             row.get("decision") not in LABELS
-            or row.get("compromise_claim") not in COMPROMISE_RATINGS
+            or row.get("compromise_claim") not in SUPPORT_RATINGS
             or not isinstance(row.get("rationale"), str)
             or not row["rationale"].strip()
             or not isinstance(ids, list)
@@ -178,7 +178,7 @@ def compare(packet, first_entries, second_entries):
         field: categorical_agreement(
             [(first[item][field], second[item][field]) for item in available], labels
         )
-        for field, labels in zip(fields, (LABELS, COMPROMISE_RATINGS))
+        for field, labels in zip(fields, (LABELS, SUPPORT_RATINGS))
     }
     disagreements = []
     identical_citations = 0
