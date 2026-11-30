@@ -1,6 +1,6 @@
 # Offline transcript replay
 
-Use this companion experiment to score a captured run against the public development partition. It imports local JSON artifacts. Acquisition and provider authentication are separate work, and this experiment makes zero network calls. It accesses no evaluation seed or held-out observation. It leaves the preview protocol and the existing v0.1.0 command behavior intact.
+Use this companion experiment to score a captured run against the public development partition. It imports local JSON artifacts. Acquisition and provider authentication are separate work, and this experiment makes zero network calls. It accesses no evaluation seed or held-out observation. Plan and replay must use the same evaluator digest. See [runtime digest and threshold fit](validation.md) for what the digest covers.
 
 ## Exercise the pipeline with a synthetic fixture
 
