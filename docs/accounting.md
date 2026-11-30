@@ -25,3 +25,15 @@ Example receipt structure using intentionally fictitious unit-test values:
 ```
 
 The OpenAI funding identifiers are `openai_codex_fund`, `openai_cybersecurity_grant` and `openai_codex_oss`. Only one may be recorded for a given OpenAI request. No actual study receipt exists at this checkpoint.
+
+## Reconcile a saved development capture
+
+From the source checkout, use the same validated plan and [normalized transcript](offline-transcripts.md) that enter evaluation. Reconcile one capture and its declared funding program at a time.
+
+```sh
+python -m experiments.usage_reconciliation --plan private/openai-plan.json --transcript private/openai-transcript.json --database private/usage.sqlite --program openai_cybersecurity_grant --out private/openai-reconciliation.json
+```
+
+The command opens the SQLite database read-only. It matches by provider and request ID, checks the program, experiment, model and receipt metadata, and sums the recorded gross estimates for the matching rows. The report shows a partial subtotal when reconciliation is incomplete. A full capture estimate requires a matched receipt for every planned slot. Failed attempts with an assigned ID may still have usage. A slot without an identifier or receipt stays unresolved.
+
+Synthetic fixture plans are kept outside the cost ledger. The report records plan and transcript digests and identifies disagreements by local case and trial. It omits provider request IDs and raw receipts. Ledger matching validates local attribution and does not authenticate provider origin, verify prices or invoices, authorize spending, or confirm a credit award. Never add reconciliation subtotals across captures that reference the same requests.
