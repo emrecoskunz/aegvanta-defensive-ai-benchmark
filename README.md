@@ -34,7 +34,7 @@ A prediction contains a decision, its confidence and a list of typed factual cla
 
 The [methodology](docs/methodology.md) defines the family split, reference decisions, calibration procedure, denominators, limitations and held-out release protocol. The [pilot observations](docs/pilot-results.md) report the offline fixtures. The [usage ledger](docs/accounting.md) records provider usage estimates separately by experiment and funding program.
 
-CI runs the unit suite and CLI on Windows and Linux. Version tags also build a wheel, test the installed CLI outside the checkout and attach the wheel to the workflow run. Code and documentation use the [MIT license](LICENSE). Synthetic pilot data use [CC BY 4.0](data/ATTRIBUTION.md).
+CI runs the unit suite and CLI on Windows and Linux. Successful default-branch pushes also build a wheel, test the installed CLI outside the checkout and attach the wheel to the workflow run. Code and documentation use the [MIT license](LICENSE). Synthetic pilot data use [CC BY 4.0](data/ATTRIBUTION.md).
 
 ## Audit and reproduce the preview
 
