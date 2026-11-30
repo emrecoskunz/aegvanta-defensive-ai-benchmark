@@ -57,7 +57,7 @@ Use the normalized plan and transcript for [blinded human review of individual a
 
 ## Compare matched prompt conditions
 
-Prepare distinct `standard` and `grounded` plans for the same provider, exact model, source kind and repeat count. Pair the conditions by case and trial using plans fixed before capture, and record acquisition order privately. Use the same development partition and protocol. A recorded failure keeps its assigned slot. Use distinct actual provider request IDs across arms.
+Prepare distinct `standard` and `grounded` plans for the same provider, exact model, source kind and repeat count. Pair the conditions by case and trial using plans fixed before capture. Use the same development partition and protocol. See [counterbalanced capture order](acquisition-order.md) to fix a sequence and audit the private acquisition journal. A recorded failure keeps its assigned slot. Use distinct actual provider request IDs across arms.
 
 ```sh
 python -m experiments.paired_comparison --standard-plan runs/standard-plan.json --standard-transcript runs/standard.json --grounded-plan runs/grounded-plan.json --grounded-transcript runs/grounded.json --out runs/paired-report.json

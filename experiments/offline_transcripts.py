@@ -18,6 +18,16 @@ ADAPTERS = {"anthropic": AnthropicAdapter, "openai": OpenAIAdapter}
 SOURCE_KINDS = ("synthetic_fixture", "provider_export")
 MAX_REPEATS = 20
 MAX_OUTPUT_CHARS = 8192
+PAIRED_CONDITIONS = ("standard", "grounded")
+MATCHED_PLAN_FIELDS = (
+    "partition",
+    "provider",
+    "model",
+    "source_kind",
+    "repeats",
+    "protocol_sha256",
+    "development_sha256",
+)
 PLAN_FIELDS = {
     "version",
     "partition",
@@ -121,6 +131,28 @@ def verify_plan(plan):
     )
     if digest(expected) != digest(plan):
         raise ValueError("Plan does not match this benchmark and development partition")
+
+
+def check_plan_pair(standard, grounded):
+    if (standard["condition"], grounded["condition"]) != PAIRED_CONDITIONS:
+        raise ValueError("Supply standard and grounded captures in that order")
+    if standard["capture_id"] == grounded["capture_id"]:
+        raise ValueError("Use separate capture IDs for the two conditions")
+    for key in MATCHED_PLAN_FIELDS:
+        if standard[key] != grounded[key]:
+            raise ValueError(f"Comparison plans disagree on {key}")
+
+
+def check_disjoint_request_ids(standard, grounded):
+    def assigned(transcript):
+        return {
+            row["provider_request_id"]
+            for row in transcript["records"]
+            if row["provider_request_id"] is not None
+        }
+
+    if assigned(standard) & assigned(grounded):
+        raise ValueError("The capture arms reuse a provider request ID")
 
 
 def fixture_transcript(plan):

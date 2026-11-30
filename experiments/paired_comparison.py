@@ -8,17 +8,13 @@ from aegvanta_bench.__main__ import write_json
 from aegvanta_bench.dataset import digest
 from aegvanta_bench.metrics import rate
 from aegvanta_bench.trials import DEFAULT_DRAWS, DEFAULT_SEED, percentile_interval
-from experiments.offline_transcripts import adjudicated_trials, read_json
-
-CONDITIONS = ("standard", "grounded")
-MATCHED_PLAN_FIELDS = (
-    "partition",
-    "provider",
-    "model",
-    "source_kind",
-    "repeats",
-    "protocol_sha256",
-    "development_sha256",
+from experiments.offline_transcripts import (
+    MATCHED_PLAN_FIELDS,
+    PAIRED_CONDITIONS,
+    adjudicated_trials,
+    check_disjoint_request_ids,
+    check_plan_pair,
+    read_json,
 )
 
 
@@ -71,7 +67,7 @@ def matched_families(standard, grounded):
 
 def summarize_blocks(blocks):
     totals = {}
-    for condition in CONDITIONS:
+    for condition in PAIRED_CONDITIONS:
         totals[condition] = {}
         for name in blocks[0][condition]:
             numerator = sum(block[condition][name][0] for block in blocks)
@@ -85,7 +81,7 @@ def summarize_blocks(blocks):
 
 
 def deltas(totals):
-    standard, grounded = (totals[condition] for condition in CONDITIONS)
+    standard, grounded = (totals[condition] for condition in PAIRED_CONDITIONS)
     result = {}
     for name, measurement in grounded.items():
         left, right = standard[name]["rate"], measurement["rate"]
@@ -111,29 +107,14 @@ def paired_intervals(blocks):
 
 
 def compare(standard_plan, standard_transcript, grounded_plan, grounded_transcript):
-    if (standard_plan["condition"], grounded_plan["condition"]) != CONDITIONS:
-        raise ValueError("Supply standard and grounded captures in that order")
-    if standard_plan["capture_id"] == grounded_plan["capture_id"]:
-        raise ValueError("Use separate capture IDs for the two conditions")
-    for key in MATCHED_PLAN_FIELDS:
-        if standard_plan[key] != grounded_plan[key]:
-            raise ValueError(f"Comparison plans disagree on {key}")
-    standard, standard_ids, standard_failed = adjudicated_trials(
+    check_plan_pair(standard_plan, grounded_plan)
+    standard, _, standard_failed = adjudicated_trials(
         standard_plan, standard_transcript
     )
-    grounded, grounded_ids, grounded_failed = adjudicated_trials(
+    grounded, _, grounded_failed = adjudicated_trials(
         grounded_plan, grounded_transcript
     )
-    if standard_ids and grounded_ids:
-        reference = {
-            row["provider_request_id"] for row in standard_transcript["records"]
-        }
-        if any(
-            row["provider_request_id"] is not None
-            and row["provider_request_id"] in reference
-            for row in grounded_transcript["records"]
-        ):
-            raise ValueError("The capture arms reuse a provider request ID")
+    check_disjoint_request_ids(standard_transcript, grounded_transcript)
     blocks, outcomes = matched_families(standard, grounded)
     totals = summarize_blocks(blocks)
     return {
