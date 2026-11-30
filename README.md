@@ -43,3 +43,5 @@ Run `python -m aegvanta_bench.integrity` and `python -m aegvanta_bench.pilot_aud
 ## Review saved development responses
 
 From a source checkout, use [offline transcript replay](docs/offline-transcripts.md) to validate and score saved OpenAI Responses or Claude Messages payloads. Run the same commands with the synthetic fixture to exercise the pipeline without credentials. Use [blinded claim review](docs/claim-review.md) to examine the link between each assertion and its cited records. Capture provenance and reviewer provenance are recorded independently.
+
+The source checkout also provides [counterbalanced capture order](docs/acquisition-order.md), [calibration sensitivity](docs/validation.md#threshold-fit-sensitivity), [SOC guard diagnostics](docs/soc-guard-review.md) and [receipt reconciliation](docs/accounting.md#reconcile-a-saved-development-capture). These companions use the public development or calibration partition specified by each tool. Each leaves the caller's provider credentials and funding ledger under separate control.
