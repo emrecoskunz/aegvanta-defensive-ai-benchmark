@@ -54,6 +54,7 @@ The score command rejects missing or duplicate case-trial slots, duplicate provi
 The digest checks establish consistency between local artifacts and the current benchmark, while provider origin remains independently unverified. A successful import is not evidence of an authorized or billable model call. The scoring command posts no funding receipts. If independently verified receipts exist, post them through the documented metering command under the applicable study and program. [Accounting documentation](accounting.md)
 
 Use the normalized plan and transcript for [blinded human review of individual assertions](claim-review.md).
+The same files can be used for [SOC guard diagnostics](soc-guard-review.md).
 
 ## Compare matched prompt conditions
 
