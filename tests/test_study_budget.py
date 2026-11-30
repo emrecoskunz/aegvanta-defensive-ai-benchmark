@@ -1,0 +1,81 @@
+import unittest
+from decimal import Decimal
+from unittest.mock import patch
+
+from experiments.study_budget import plan_study
+
+
+def fictitious_assumptions(models):
+    return {
+        "budget_usd": "13",
+        "models": {
+            model: {
+                "input_token_cap": 1000,
+                "output_token_cap": 500,
+                "retry_reserve": 10,
+                "input_usd_per_million": "2",
+                "output_usd_per_million": "4",
+                "rates_url": "fictional price fixture",
+                "rates_as_of": "2026-12-01",
+            }
+            for model in models
+        },
+    }
+
+
+class StudyBudgetTests(unittest.TestCase):
+    def test_proposed_calls_use_public_metadata_without_render_or_network(self):
+        with (
+            patch(
+                "aegvanta_bench.dataset.render",
+                side_effect=AssertionError("study case access"),
+            ),
+            patch("socket.socket", side_effect=AssertionError("network use")),
+        ):
+            a = plan_study("openai")
+            b = plan_study("anthropic")
+        self.assertEqual(
+            (a["held_out_family_count"], a["main_calls_per_model"], a["main_calls"]),
+            (180, 3240, 3240),
+        )
+        self.assertEqual(
+            (b["held_out_family_count"], b["main_calls_per_model"], b["main_calls"]),
+            (120, 2160, 4320),
+        )
+        self.assertEqual(len(b["models"]), 2)
+        self.assertNotEqual(a["public_design_sha256"], b["public_design_sha256"])
+        for result in (a, b):
+            self.assertIsNone(result["cost_estimate"])
+            self.assertFalse(result["approved_budget_verified"])
+            self.assertEqual(result["api_calls_this_command"], 0)
+
+    def test_decimal_budget_includes_retained_retry_reserve(self):
+        models = plan_study("openai")["models"]
+        assumptions = fictitious_assumptions(models)
+        estimate = plan_study("openai", assumptions)["cost_estimate"]
+        by_model = estimate["by_model"][models[0]]
+        self.assertEqual(by_model["attempts_with_reserve"], 3250)
+        self.assertEqual(by_model["budgeted_output_tokens"], 1_625_000)
+        self.assertEqual(Decimal(estimate["estimated_gross_usd"]), Decimal(13))
+        self.assertTrue(estimate["within_supplied_budget"])
+        assumptions["budget_usd"] = "12.99"
+        self.assertFalse(
+            plan_study("openai", assumptions)["cost_estimate"]["within_supplied_budget"]
+        )
+
+    def test_rejects_cross_profile_rates_and_invalid_values(self):
+        openai = plan_study("openai")["models"]
+        anthropic = plan_study("anthropic")["models"]
+        with self.assertRaisesRegex(ValueError, "model cost assumptions"):
+            plan_study("openai", fictitious_assumptions(anthropic))
+        for field, value in (
+            ("input_token_cap", -1),
+            ("retry_reserve", True),
+            ("input_usd_per_million", "NaN"),
+            ("rates_as_of", "20261201"),
+        ):
+            with self.subTest(field=field):
+                assumptions = fictitious_assumptions(openai)
+                assumptions["models"][openai[0]][field] = value
+                with self.assertRaises(ValueError):
+                    plan_study("openai", assumptions)

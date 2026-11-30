@@ -26,6 +26,8 @@ Use development families for prompt work and the six calibration families to fit
 
 Before final evaluation, retain the exact protocol hash, condition, evaluator revision, model ID, budget, rates, repeat count and date in the relevant study record. Use a separate private random seed of at least 32 bytes per study. A designated evaluator keeps the seed and detailed final outputs out of prompt development. The offline harness supports the following commands for final evaluation after the study freeze.
 
+Derive call counts and an optional cost estimate for each provider with the [prospective budget planner](study-budget.md). It uses public profile metadata without loading study cases.
+
 ```sh
 python -m aegvanta_bench freeze --profile anthropic --provider baseline --condition grounded --seed-file private/study.seed --out private/freeze.json
 python -m aegvanta_bench run --profile anthropic --partition held_out --provider baseline --condition grounded --seed-file private/study.seed --freeze-file private/freeze.json --out private/final.json
