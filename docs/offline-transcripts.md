@@ -54,3 +54,17 @@ The score command rejects missing or duplicate case-trial slots, duplicate provi
 The digest checks establish consistency between local artifacts and the current benchmark, while provider origin remains independently unverified. A successful import is not evidence of an authorized or billable model call. The scoring command posts no funding receipts. If independently verified receipts exist, post them through the documented metering command under the applicable study and program. [Accounting documentation](accounting.md)
 
 Use the normalized plan and transcript for [blinded human review of individual assertions](claim-review.md).
+
+## Compare matched prompt conditions
+
+Prepare distinct `standard` and `grounded` plans for the same provider, exact model, source kind and repeat count. Pair the conditions by case and trial using plans fixed before capture, and record acquisition order privately. Use the same development partition and protocol. A recorded failure keeps its assigned slot. Use distinct actual provider request IDs across arms.
+
+```sh
+python -m experiments.paired_comparison --standard-plan runs/standard-plan.json --standard-transcript runs/standard.json --grounded-plan runs/grounded-plan.json --grounded-transcript runs/grounded.json --out runs/paired-report.json
+```
+
+Every delta is the grounded rate minus the standard rate. Read unsupported assertions per claim alongside complete-case accuracy, the invalid-output rate and the fraction of all slots that returned an invalid output or at least one unsupported claim. The last two rates expose missing or unusable responses that contribute no claims to the unsupported-assertion denominator. Failed or malformed outputs count as incorrect on complete cases. Consult the four counts of complete-case pairs before interpreting a net difference.
+
+The 95% percentile intervals use 2,000 paired bootstrap draws with seed 604. Each draw samples whole families, carrying both conditions, all variants and all repeats together. Unsupported-assertion rates are micro-averaged over the claims within that arm. If either arm emits zero valid claims in a draw, its unsupported-assertion delta is undefined. The report records the number of defined draws and uses null when no interval can be estimated.
+
+This is an exploratory development contrast. Matching local case and trial records does not establish randomization, provider origin or equal acquisition conditions. The comparison neither reads held-out inputs nor changes the frozen protocol. Report synthetic and declared provider captures separately.

@@ -268,7 +268,7 @@ def normalize_capture(plan, capture):
     return transcript
 
 
-def score_transcript(plan, transcript):
+def adjudicated_trials(plan, transcript):
     verify_plan(plan)
     outcomes, provider_id_count, failed_attempts = validate_transcript(plan, transcript)
     cases = {case.case_id: case for case in pilot_cases("development")}
@@ -278,6 +278,11 @@ def score_transcript(plan, transcript):
         [adjudicate(case, outcomes[trial, case_id]) for case_id, case in cases.items()]
         for trial in repeats
     ]
+    return trials, provider_id_count, failed_attempts
+
+
+def score_transcript(plan, transcript):
+    trials, provider_id_count, failed_attempts = adjudicated_trials(plan, transcript)
     rows = [row for trial in trials for row in trial]
     return {
         "version": 1,
