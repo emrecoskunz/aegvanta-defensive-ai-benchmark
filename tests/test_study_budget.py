@@ -63,6 +63,41 @@ class StudyBudgetTests(unittest.TestCase):
             plan_study("openai", assumptions)["cost_estimate"]["within_supplied_budget"]
         )
 
+    def test_prospective_calibration_is_a_distinct_budget_component(self):
+        models = plan_study("anthropic")["models"]
+        assumptions = fictitious_assumptions(models)
+        assumptions["budget_usd"] = "17.5"
+        with patch(
+            "aegvanta_bench.dataset.render", side_effect=AssertionError("data loaded")
+        ):
+            without = plan_study("anthropic", assumptions)
+            with_calibration = plan_study(
+                "anthropic", assumptions, calibration_repeats=2
+            )
+            openai = plan_study("openai", calibration_repeats=1)
+        self.assertEqual(without["main_calls"], with_calibration["main_calls"])
+        self.assertEqual(
+            without["public_design_sha256"], with_calibration["public_design_sha256"]
+        )
+        self.assertNotEqual(
+            without["planning_scope_sha256"], with_calibration["planning_scope_sha256"]
+        )
+        self.assertEqual(with_calibration["calibration"]["calls"], 144)
+        self.assertEqual(with_calibration["calls_before_retry_reserve"], 4464)
+        self.assertEqual(openai["calls_before_retry_reserve"], 3276)
+        estimate = with_calibration["cost_estimate"]
+        self.assertEqual(Decimal(estimate["estimated_gross_usd"]), Decimal("17.936"))
+        self.assertTrue(without["cost_estimate"]["within_supplied_budget"])
+        self.assertFalse(estimate["within_supplied_budget"])
+        self.assertEqual(estimate["by_model"][models[0]]["calibration_calls"], 72)
+        self.assertEqual(estimate["by_model"][models[0]]["attempts_with_reserve"], 2242)
+        for invalid in (-1, True, 21):
+            with (
+                self.subTest(invalid=invalid),
+                self.assertRaisesRegex(ValueError, "Calibration repeats"),
+            ):
+                plan_study("anthropic", calibration_repeats=invalid)
+
     def test_cost_above_budget_cannot_round_down_to_the_boundary(self):
         models = ["first", "second"]
         assumptions = fictitious_assumptions(models)

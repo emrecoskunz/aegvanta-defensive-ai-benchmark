@@ -9,6 +9,8 @@ python -m experiments.study_budget --profile anthropic --out runs/anthropic-plan
 
 The command derives main calls from public preregistration metadata using the number of families, variants, prompt conditions, proposed repeats and candidate models. It binds the counts to a digest of that design. The current preview proposes 3,240 OpenAI calls and 4,320 Anthropic calls, before extra attempts. Planning reads only the public design metadata and neither generates nor loads study cases.
 
+Pass `--calibration-repeats 1` to count one public calibration capture per prompt condition and model. Each repeat adds 36 planned calls per model across both conditions. The report lists calibration and held-out counts separately and binds the selected calibration repeats to a planning digest. By default the estimate includes zero calibration repeats. [Saved calibration workflow](offline-transcripts.md#fit-and-verify-a-saved-calibration-cutoff)
+
 If the study's token caps and rates have been documented, add `--assumptions private/openai-budget-assumptions.json` for the matching profile. The assumptions contain a decimal string `budget_usd` and a `models` object with an entry for every candidate model in that profile. Each entry has these fields.
 
 | Field | Purpose |
@@ -18,6 +20,6 @@ If the study's token caps and rates have been documented, add `--assumptions pri
 | `input_usd_per_million`, `output_usd_per_million` | Uncached text-token prices in USD, expressed as decimal strings |
 | `rates_url`, `rates_as_of` | Pricing source and observation date in YYYY-MM-DD form |
 
-The tool multiplies the per-attempt token caps by the main calls and explicit retry reserve, then applies the supplied rates with decimal arithmetic. The estimate covers the supplied uncached text-token assumptions. Account-specific discounts, pricing tiers, cache charges, regional adjustments, tool charges and taxes require their own accounting. Without assumptions the estimate is null. The command makes no provider call, grants no spending permission and records no usage or funding receipt. Reconcile real usage separately after authorized execution. [Usage and funding attribution](accounting.md)
+The tool applies the same per-attempt token caps to the main calls, planned calibration calls and explicit retry reserve, then applies the supplied rates with decimal arithmetic. The estimate covers the supplied uncached text-token assumptions. Account-specific discounts, pricing tiers, cache charges, regional adjustments, tool charges and taxes require their own accounting. Without assumptions the estimate is null. The command makes no provider call, grants no spending permission and records no usage or funding receipt. Reconcile real usage separately after authorized execution. [Usage and funding attribution](accounting.md)
 
 The budget comparison uses the exact total across models. If the supplied magnitudes exceed the available arithmetic precision, the command exits with an error before writing an estimate.
