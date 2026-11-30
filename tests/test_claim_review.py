@@ -1,4 +1,6 @@
 import json
+import subprocess
+import sys
 import unittest
 from hashlib import sha256
 from pathlib import Path
@@ -138,3 +140,104 @@ class ClaimReviewTests(unittest.TestCase):
             self.assertEqual(result["claim_count"], 0)
             self.assertIsNone(result["reviewer_agreement"])
             self.assertIsNone(result["machine_comparisons"])
+
+    def test_source_cli_from_plan_to_blinded_report(self):
+        def cli(module, *args):
+            result = subprocess.run(
+                [sys.executable, "-m", "experiments." + module, *map(str, args)],
+                cwd=Path(__file__).resolve().parents[1],
+                text=True,
+                capture_output=True,
+                timeout=30,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            plan, transcript, score = (
+                root / name for name in ("plan.json", "transcript.json", "score.json")
+            )
+            cli(
+                "offline_transcripts",
+                "plan",
+                "--source-kind",
+                "synthetic_fixture",
+                "--capture-id",
+                "ci",
+                "--provider",
+                "anthropic",
+                "--model",
+                "fixture-only",
+                "--condition",
+                "grounded",
+                "--out",
+                plan,
+            )
+            cli("offline_transcripts", "fixture", "--plan", plan, "--out", transcript)
+            cli(
+                "offline_transcripts",
+                "score",
+                "--plan",
+                plan,
+                "--transcript",
+                transcript,
+                "--out",
+                score,
+            )
+            private = root / "private"
+            cli(
+                "claim_review",
+                "issue",
+                "--plan",
+                plan,
+                "--transcript",
+                transcript,
+                "--trial",
+                1,
+                "--private-directory",
+                private,
+            )
+            packet, custody = (
+                private / name for name in ("packet.json", "custodian.json")
+            )
+            ratings = [
+                {
+                    "item": item["item"],
+                    "judgment": "supported"
+                    if item["predicate"] == "successful_logon"
+                    else "unestablished",
+                    "rationale": "Scripted CLI fixture",
+                }
+                for item in json.loads(packet.read_bytes())["items"]
+            ]
+            first, second, report = (
+                private / name for name in ("first.json", "second.json", "report.json")
+            )
+            for path in (first, second):
+                path.write_text(json.dumps(ratings), encoding="utf-8")
+            cli(
+                "claim_review",
+                "compare",
+                "--packet",
+                packet,
+                "--custodian",
+                custody,
+                "--packet-sha256",
+                sha256(packet.read_bytes()).hexdigest(),
+                "--custodian-sha256",
+                sha256(custody.read_bytes()).hexdigest(),
+                "--first",
+                first,
+                "--second",
+                second,
+                "--source",
+                "synthetic_fixture",
+                "--out",
+                report,
+            )
+            result = json.loads(report.read_bytes())
+            self.assertEqual(result["claim_count"], 144)
+            self.assertEqual(result["reviewer_agreement"]["agreement_count"], 144)
+            self.assertEqual(result["ratings_source"], "synthetic_fixture")
+            self.assertFalse(result["human_independence_verified"])
+            self.assertEqual(json.loads(score.read_bytes())["metrics"]["cases"], 72)

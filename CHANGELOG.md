@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Replay saved development transcripts and normalize OpenAI Responses and Claude Messages payloads offline.
+- Compare two blinded reviewers on development decisions and on the evidence supporting individual assertions.
+- Validate the complete source workflow in CI, including the public manifest and version-pinned Node 24 actions.
+
 ## 0.1.0 research preview
 
 - Added three matched variants for 30 synthetic Windows authentication and Wazuh-style scenario families.

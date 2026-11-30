@@ -39,3 +39,7 @@ CI runs the unit suite and CLI on Windows and Linux. Successful default-branch p
 ## Audit and reproduce the preview
 
 Run `python -m aegvanta_bench.integrity` and `python -m aegvanta_bench.pilot_audit` from the checkout. The audit found a handoff-only shortcut in every misleading pilot case. The development control and small calibration fold are described in the [validation report](docs/validation.md). For blinded assessment, use the [annotation guide](docs/annotation.md). No independent human rating or real-model result has been recorded.
+
+## Review saved development responses
+
+From a source checkout, use [offline transcript replay](docs/offline-transcripts.md) to validate and score saved OpenAI Responses or Claude Messages payloads. Run the same commands with the synthetic fixture to exercise the pipeline without credentials. Use [blinded claim review](docs/claim-review.md) to examine the link between each assertion and its cited records. Capture provenance and reviewer provenance are recorded independently.
