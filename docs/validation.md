@@ -24,4 +24,6 @@ The machine-readable preview protocol fixes the primary and companion endpoints,
 
 The runtime protocol digest covers the packaged Python and JSON files. A source change can produce a different digest even when the data integrity manifest and prompt and metric definitions match. Keep the evaluator revision with the freeze and run an existing locked evaluation with its matching revision. The threshold-fit diagnostic lives outside that digest and publishes its own input protocol and data digests.
 
+A coordinator can prepare [blinded typed-claim controls](claim-control-method.md) for a paired human review of reference validity and semantic support.
+
 For offline repeats run `python -m aegvanta_bench run --provider mock --repeats 3 --out runs/mock-three.json`. The first trial has the standard report layout. Later trials retain their rows and metrics. The confidence intervals resample entire families with all their repeats and variants. Percentile limits can collapse for constant outcomes, and six families yield unstable limits. Repeating a deterministic fixture adds no independent evidence. Use distinct experiment records, model snapshots, prompt digests and funding attribution for future real-model trials. Independently review evidence semantics before freezing the final protocol.
