@@ -1,0 +1,12 @@
+{
+  "format": 1,
+  "sha256": {
+    "aegvanta_bench/prediction.schema.json": "3d9dfac991d881646af63b475e872459ffbb3790bd75743312c39e1c8ce54fa3",
+    "aegvanta_bench/prereg-v1.json": "86a011770da5a7b69473a72c9f303e58faeaa252b0651b5b2a6c68176ac64ed4",
+    "aegvanta_bench/profiles.json": "ecbe73e6943b9b8fdd5f1e17e7328c20dda4d6485da3189aab617d8ee3b49a91",
+    "aegvanta_bench/prompts-v1.json": "c5d48bf1283e53285701054dc54ae5261a0732318d4d1d8a99503ad01c7d18dc",
+    "data/calibration.json": "bf7fa00c4efe3c054e92a8774874563cb41fe2d858b15d4873aad2ebac7ff433",
+    "data/development.json": "23668dc51a320df86a0d25edb9a7fd740a35e94e206aa67d528d4767629179ad"
+  },
+  "study_observations_in_release": 0
+}

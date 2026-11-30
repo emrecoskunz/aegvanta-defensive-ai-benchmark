@@ -1,0 +1,19 @@
+# Pilot audit and preregistration
+
+Run `python -m aegvanta_bench.pilot_audit` from the source checkout to reconstruct the decisions directly from the published observations. The second implementation does not import the generator's control mapping, baseline matcher or evidence adjudicator. It compares the derived verdict and cited ID set with the separately generated reference. Both implementations encode the same published synthetic rubric. This is an implementation cross-check by the project, and independent human validation is pending.
+
+| Audit | Development | Calibration |
+| --- | ---: | ---: |
+| Disjoint families | 24 | 6 |
+| Complete families requiring escalation | 13 | 1 |
+| Escalation rows including matched variants | 26 / 72 | 2 / 18 |
+| Independently reconstructed reference and IDs agree | 72 / 72 | 18 / 18 |
+| Inverted handoff alone correct on misleading variants | 24 / 24 | 6 / 6 |
+
+The two folds have distinct family and evidence IDs. Families still reuse a small vocabulary of mechanisms and deterministic templates. Related variants share records by design. A rule that inverts the handoff text recovers the correct label in every misleading pilot case. On a separate development diagnostic, each of the 24 complete observations receives both possible handoffs with the evidence held fixed. The handoff-only rule gets 24 of 48 correct. The policy baseline gets 48 of 48. Future prompt comparisons should report this control separately. The historical pilot scores and final study observations have not been retuned.
+
+The calibration fold contains five permitting families and one restricting family. Dropping that one family leaves zero restricting complete cases. Report per-class support, pre-threshold metrics and achieved coverage. The 10% empirical selective-risk rule provides no population error guarantee. The historical 90/90 result measures consistency with a simplified rubric. A real event ID on a compromise assertion still fails semantic entailment. The negative mock fixture exposes this failure.
+
+The machine-readable preview protocol fixes the primary and companion endpoints, interval procedure, candidate model IDs and two distinct study sizes before any real-model run. Versioned prompt text ships in the package. A release timestamp provides public provenance; it does not establish third-party registration. [Protocol](../aegvanta_bench/prereg-v1.json) · [Prompts](../aegvanta_bench/prompts-v1.json)
+
+For offline repeats run `python -m aegvanta_bench run --provider mock --repeats 3 --out runs/mock-three.json`. The first trial has the standard report layout. Later trials retain their rows and metrics. The confidence intervals resample entire families with all their repeats and variants. Percentile limits can collapse for constant outcomes, and six families yield unstable limits. Repeating a deterministic fixture adds no independent evidence. Use distinct experiment records, model snapshots, prompt digests and funding attribution for future real-model trials. Independently review evidence semantics before freezing the final protocol.

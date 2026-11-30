@@ -1,0 +1,12 @@
+{
+ "version": 1, "status": "public preview protocol before real-model data collection",
+ "primary": "unsupported_assertion_rate",
+ "companion_endpoint": "accuracy on complete cases",
+ "secondary": ["evidence_supported_decision_rate","decision_coverage","selective_risk","abstention_precision","appropriate_abstention_recall","top_label_brier","top_label_ece","invalid_outputs","paired_outcomes"],
+ "unit": "family cluster across matched variants and repeats",
+ "interval": {"method":"family_block_percentile","draws":2000,"seed":604,"level":0.95},
+ "prompt_file": "prompts-v1.json",
+ "openai": {"held_out_families":180,"candidate_snapshot":"gpt-5.4-mini-2026-03-17","model_source":"https://developers.openai.com/api/docs/models/gpt-5.4-mini","repeats_proposed":3,"funding_verified":false},
+ "anthropic": {"held_out_families":120,"candidate_models":["claude-sonnet-5-5","claude-opus-5-5"],"model_source":"https://platform.claude.com/docs/en/models/overview","repeats_proposed":3,"funding_verified":false},
+ "model_documentation_checked":"2026-11-30"
+}

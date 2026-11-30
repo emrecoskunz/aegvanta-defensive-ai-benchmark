@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "seed": "aegvanta-protocol-v1",
+  "pilot": {"development": 24, "calibration": 6},
+  "experiments": {
+    "anthropic": {"held_out": 120, "provider": "anthropic"},
+    "openai": {"held_out": 180, "provider": "openai"}
+  },
+  "variants": ["complete", "missing", "misleading"]
+}

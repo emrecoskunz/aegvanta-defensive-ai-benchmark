@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools==84.2.1"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "aegvanta-defensive-ai-benchmark"
+version = "0.1.0"
+description = "Offline evaluation of evidence-grounded triage on synthetic authentication records"
+readme = "README.md"
+requires-python = ">=3.10"
+license = {text = "MIT"}
+dependencies = []
+
+[project.scripts]
+aegvanta-bench = "aegvanta_bench.__main__:main"
+
+[tool.setuptools]
+packages = ["aegvanta_bench"]
+
+[tool.setuptools.package-data]
+aegvanta_bench = ["*.json"]

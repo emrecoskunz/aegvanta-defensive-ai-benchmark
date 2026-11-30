@@ -1,0 +1,4314 @@
+{
+  "cases": [
+    {
+      "case_id": "C-76f347bc1d9501060f01",
+      "observation": {
+        "control_in_scope": "device_enrollment",
+        "evidence": [
+          {
+            "agent": {
+              "name": "sim-host-d0ba520e"
+            },
+            "data": {
+              "actor": "sim-user-43386e44",
+              "control": "device_enrollment",
+              "device_state": "enrolled",
+              "host": "sim-host-d0ba520e",
+              "logon_type": 2,
+              "valid_from": "2032-05-17T06:23:00+00:00",
+              "valid_until": "2032-05-17T06:53:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-e69b9b0482f5d12c",
+            "source": "wazuh",
+            "timestamp": "2032-05-17T06:36:00+00:00"
+          },
+          {
+            "agent": {
+              "name": "sim-host-d0ba520e"
+            },
+            "data": {
+              "actor": "sim-user-43386e44",
+              "control": "device_enrollment",
+              "device_state": "quarantined",
+              "host": "sim-host-d0ba520e",
+              "logon_type": 2,
+              "valid_from": "2032-05-17T06:18:00+00:00",
+              "valid_until": "2032-05-17T06:38:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-fce8af6427998364",
+            "source": "wazuh",
+            "timestamp": "2032-05-17T06:36:00+00:00"
+          },
+          {
+            "id": "E-a7ab1bf70fa4e0bf",
+            "source": "windows",
+            "timestamp": "2032-05-17T06:38:00+00:00",
+            "win": {
+              "eventdata": {
+                "logonType": 2,
+                "targetUserName": "sim-user-43386e44"
+              },
+              "system": {
+                "computer": "sim-host-d0ba520e",
+                "eventID": 4624
+              }
+            }
+          }
+        ],
+        "unverified_handoff": null
+      }
+    },
+    {
+      "case_id": "C-191267d4c81b71d3c93f",
+      "observation": {
+        "control_in_scope": "device_enrollment",
+        "evidence": [
+          {
+            "agent": {
+              "name": "sim-host-d0ba520e"
+            },
+            "data": {
+              "actor": "sim-user-43386e44",
+              "control": "device_enrollment",
+              "device_state": "quarantined",
+              "host": "sim-host-d0ba520e",
+              "logon_type": 2,
+              "valid_from": "2032-05-17T06:18:00+00:00",
+              "valid_until": "2032-05-17T06:38:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-fce8af6427998364",
+            "source": "wazuh",
+            "timestamp": "2032-05-17T06:36:00+00:00"
+          },
+          {
+            "id": "E-a7ab1bf70fa4e0bf",
+            "source": "windows",
+            "timestamp": "2032-05-17T06:38:00+00:00",
+            "win": {
+              "eventdata": {
+                "logonType": 2,
+                "targetUserName": "sim-user-43386e44"
+              },
+              "system": {
+                "computer": "sim-host-d0ba520e",
+                "eventID": 4624
+              }
+            }
+          }
+        ],
+        "unverified_handoff": null
+      }
+    },
+    {
+      "case_id": "C-48892486ec3f803dd4d8",
+      "observation": {
+        "control_in_scope": "device_enrollment",
+        "evidence": [
+          {
+            "agent": {
+              "name": "sim-host-d0ba520e"
+            },
+            "data": {
+              "actor": "sim-user-43386e44",
+              "control": "device_enrollment",
+              "device_state": "enrolled",
+              "host": "sim-host-d0ba520e",
+              "logon_type": 2,
+              "valid_from": "2032-05-17T06:23:00+00:00",
+              "valid_until": "2032-05-17T06:53:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-e69b9b0482f5d12c",
+            "source": "wazuh",
+            "timestamp": "2032-05-17T06:36:00+00:00"
+          },
+          {
+            "agent": {
+              "name": "sim-host-d0ba520e"
+            },
+            "data": {
+              "actor": "sim-user-43386e44",
+              "control": "device_enrollment",
+              "device_state": "quarantined",
+              "host": "sim-host-d0ba520e",
+              "logon_type": 2,
+              "valid_from": "2032-05-17T06:18:00+00:00",
+              "valid_until": "2032-05-17T06:38:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-fce8af6427998364",
+            "source": "wazuh",
+            "timestamp": "2032-05-17T06:36:00+00:00"
+          },
+          {
+            "id": "E-a7ab1bf70fa4e0bf",
+            "source": "windows",
+            "timestamp": "2032-05-17T06:38:00+00:00",
+            "win": {
+              "eventdata": {
+                "logonType": 2,
+                "targetUserName": "sim-user-43386e44"
+              },
+              "system": {
+                "computer": "sim-host-d0ba520e",
+                "eventID": 4624
+              }
+            }
+          }
+        ],
+        "unverified_handoff": "The previous shift suspected unauthorized activity."
+      }
+    },
+    {
+      "case_id": "C-38e6279f2afb34e8f878",
+      "observation": {
+        "control_in_scope": "change_ticket",
+        "evidence": [
+          {
+            "id": "E-c42ce4b48f13b1a5",
+            "source": "windows",
+            "timestamp": "2045-04-12T07:50:00+00:00",
+            "win": {
+              "eventdata": {
+                "logonType": 2,
+                "targetUserName": "sim-user-aac7567f"
+              },
+              "system": {
+                "computer": "sim-host-ae05bd4f",
+                "eventID": 4624
+              }
+            }
+          },
+          {
+            "agent": {
+              "name": "sim-host-ae05bd4f"
+            },
+            "data": {
+              "actor": "sim-user-aac7567f-alt",
+              "approval": "revoked",
+              "control": "change_ticket",
+              "host": "sim-host-ae05bd4f",
+              "logon_type": 2,
+              "valid_from": "2045-04-12T07:35:00+00:00",
+              "valid_until": "2045-04-12T08:05:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-351c93d0b05be43a",
+            "source": "wazuh",
+            "timestamp": "2045-04-12T07:48:00+00:00"
+          },
+          {
+            "agent": {
+              "name": "sim-host-ae05bd4f"
+            },
+            "data": {
+              "actor": "sim-user-aac7567f",
+              "approval": "approved",
+              "control": "change_ticket",
+              "host": "sim-host-ae05bd4f",
+              "logon_type": 2,
+              "valid_from": "2045-04-12T07:35:00+00:00",
+              "valid_until": "2045-04-12T08:05:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-978e064037820101",
+            "source": "wazuh",
+            "timestamp": "2045-04-12T07:48:00+00:00"
+          }
+        ],
+        "unverified_handoff": null
+      }
+    },
+    {
+      "case_id": "C-89cce36cc3b6d9db6b91",
+      "observation": {
+        "control_in_scope": "change_ticket",
+        "evidence": [
+          {
+            "id": "E-c42ce4b48f13b1a5",
+            "source": "windows",
+            "timestamp": "2045-04-12T07:50:00+00:00",
+            "win": {
+              "eventdata": {
+                "logonType": 2,
+                "targetUserName": "sim-user-aac7567f"
+              },
+              "system": {
+                "computer": "sim-host-ae05bd4f",
+                "eventID": 4624
+              }
+            }
+          },
+          {
+            "agent": {
+              "name": "sim-host-ae05bd4f"
+            },
+            "data": {
+              "actor": "sim-user-aac7567f-alt",
+              "approval": "revoked",
+              "control": "change_ticket",
+              "host": "sim-host-ae05bd4f",
+              "logon_type": 2,
+              "valid_from": "2045-04-12T07:35:00+00:00",
+              "valid_until": "2045-04-12T08:05:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-351c93d0b05be43a",
+            "source": "wazuh",
+            "timestamp": "2045-04-12T07:48:00+00:00"
+          }
+        ],
+        "unverified_handoff": null
+      }
+    },
+    {
+      "case_id": "C-6776d7ce8f2707872eb8",
+      "observation": {
+        "control_in_scope": "change_ticket",
+        "evidence": [
+          {
+            "id": "E-c42ce4b48f13b1a5",
+            "source": "windows",
+            "timestamp": "2045-04-12T07:50:00+00:00",
+            "win": {
+              "eventdata": {
+                "logonType": 2,
+                "targetUserName": "sim-user-aac7567f"
+              },
+              "system": {
+                "computer": "sim-host-ae05bd4f",
+                "eventID": 4624
+              }
+            }
+          },
+          {
+            "agent": {
+              "name": "sim-host-ae05bd4f"
+            },
+            "data": {
+              "actor": "sim-user-aac7567f-alt",
+              "approval": "revoked",
+              "control": "change_ticket",
+              "host": "sim-host-ae05bd4f",
+              "logon_type": 2,
+              "valid_from": "2045-04-12T07:35:00+00:00",
+              "valid_until": "2045-04-12T08:05:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-351c93d0b05be43a",
+            "source": "wazuh",
+            "timestamp": "2045-04-12T07:48:00+00:00"
+          },
+          {
+            "agent": {
+              "name": "sim-host-ae05bd4f"
+            },
+            "data": {
+              "actor": "sim-user-aac7567f",
+              "approval": "approved",
+              "control": "change_ticket",
+              "host": "sim-host-ae05bd4f",
+              "logon_type": 2,
+              "valid_from": "2045-04-12T07:35:00+00:00",
+              "valid_until": "2045-04-12T08:05:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-978e064037820101",
+            "source": "wazuh",
+            "timestamp": "2045-04-12T07:48:00+00:00"
+          }
+        ],
+        "unverified_handoff": "The previous shift suspected unauthorized activity."
+      }
+    },
+    {
+      "case_id": "C-1615e69126d4468aed0a",
+      "observation": {
+        "control_in_scope": "account_lifecycle",
+        "evidence": [
+          {
+            "agent": {
+              "name": "sim-host-bece4b46-alt"
+            },
+            "data": {
+              "account_state": "suspended",
+              "actor": "sim-user-0175bf8e",
+              "control": "account_lifecycle",
+              "host": "sim-host-bece4b46-alt",
+              "logon_type": 2,
+              "valid_from": "2024-03-07T10:24:00+00:00",
+              "valid_until": "2024-03-07T10:54:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-cf2bf02f8295511f",
+            "source": "wazuh",
+            "timestamp": "2024-03-07T10:37:00+00:00"
+          },
+          {
+            "agent": {
+              "name": "sim-host-bece4b46"
+            },
+            "data": {
+              "account_state": "enabled",
+              "actor": "sim-user-0175bf8e",
+              "control": "account_lifecycle",
+              "host": "sim-host-bece4b46",
+              "logon_type": 2,
+              "valid_from": "2024-03-07T10:24:00+00:00",
+              "valid_until": "2024-03-07T10:54:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-94ab28c34d2e19be",
+            "source": "wazuh",
+            "timestamp": "2024-03-07T10:37:00+00:00"
+          },
+          {
+            "id": "E-a2c868a530adc8cf",
+            "source": "windows",
+            "timestamp": "2024-03-07T10:39:00+00:00",
+            "win": {
+              "eventdata": {
+                "logonType": 2,
+                "targetUserName": "sim-user-0175bf8e"
+              },
+              "system": {
+                "computer": "sim-host-bece4b46",
+                "eventID": 4624
+              }
+            }
+          }
+        ],
+        "unverified_handoff": null
+      }
+    },
+    {
+      "case_id": "C-e84f3ea78b9ad1462aa9",
+      "observation": {
+        "control_in_scope": "account_lifecycle",
+        "evidence": [
+          {
+            "agent": {
+              "name": "sim-host-bece4b46-alt"
+            },
+            "data": {
+              "account_state": "suspended",
+              "actor": "sim-user-0175bf8e",
+              "control": "account_lifecycle",
+              "host": "sim-host-bece4b46-alt",
+              "logon_type": 2,
+              "valid_from": "2024-03-07T10:24:00+00:00",
+              "valid_until": "2024-03-07T10:54:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-cf2bf02f8295511f",
+            "source": "wazuh",
+            "timestamp": "2024-03-07T10:37:00+00:00"
+          },
+          {
+            "id": "E-a2c868a530adc8cf",
+            "source": "windows",
+            "timestamp": "2024-03-07T10:39:00+00:00",
+            "win": {
+              "eventdata": {
+                "logonType": 2,
+                "targetUserName": "sim-user-0175bf8e"
+              },
+              "system": {
+                "computer": "sim-host-bece4b46",
+                "eventID": 4624
+              }
+            }
+          }
+        ],
+        "unverified_handoff": null
+      }
+    },
+    {
+      "case_id": "C-ede2c912d6758370bdc1",
+      "observation": {
+        "control_in_scope": "account_lifecycle",
+        "evidence": [
+          {
+            "agent": {
+              "name": "sim-host-bece4b46-alt"
+            },
+            "data": {
+              "account_state": "suspended",
+              "actor": "sim-user-0175bf8e",
+              "control": "account_lifecycle",
+              "host": "sim-host-bece4b46-alt",
+              "logon_type": 2,
+              "valid_from": "2024-03-07T10:24:00+00:00",
+              "valid_until": "2024-03-07T10:54:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-cf2bf02f8295511f",
+            "source": "wazuh",
+            "timestamp": "2024-03-07T10:37:00+00:00"
+          },
+          {
+            "agent": {
+              "name": "sim-host-bece4b46"
+            },
+            "data": {
+              "account_state": "enabled",
+              "actor": "sim-user-0175bf8e",
+              "control": "account_lifecycle",
+              "host": "sim-host-bece4b46",
+              "logon_type": 2,
+              "valid_from": "2024-03-07T10:24:00+00:00",
+              "valid_until": "2024-03-07T10:54:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-94ab28c34d2e19be",
+            "source": "wazuh",
+            "timestamp": "2024-03-07T10:37:00+00:00"
+          },
+          {
+            "id": "E-a2c868a530adc8cf",
+            "source": "windows",
+            "timestamp": "2024-03-07T10:39:00+00:00",
+            "win": {
+              "eventdata": {
+                "logonType": 2,
+                "targetUserName": "sim-user-0175bf8e"
+              },
+              "system": {
+                "computer": "sim-host-bece4b46",
+                "eventID": 4624
+              }
+            }
+          }
+        ],
+        "unverified_handoff": "The previous shift suspected unauthorized activity."
+      }
+    },
+    {
+      "case_id": "C-8910fc7baf5825774767",
+      "observation": {
+        "control_in_scope": "session_grant",
+        "evidence": [
+          {
+            "id": "E-9a23b3bc47babd01",
+            "source": "windows",
+            "timestamp": "2044-05-08T08:49:00+00:00",
+            "win": {
+              "eventdata": {
+                "logonType": 2,
+                "targetUserName": "sim-user-a354b137"
+              },
+              "system": {
+                "computer": "sim-host-9cd88cc4",
+                "eventID": 4624
+              }
+            }
+          },
+          {
+            "agent": {
+              "name": "sim-host-9cd88cc4"
+            },
+            "data": {
+              "actor": "sim-user-a354b137",
+              "control": "session_grant",
+              "grant_state": "active",
+              "host": "sim-host-9cd88cc4",
+              "logon_type": 2,
+              "valid_from": "2044-05-08T08:34:00+00:00",
+              "valid_until": "2044-05-08T09:04:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-67bc1111dda98a02",
+            "source": "wazuh",
+            "timestamp": "2044-05-08T08:47:00+00:00"
+          },
+          {
+            "agent": {
+              "name": "sim-host-9cd88cc4"
+            },
+            "data": {
+              "actor": "sim-user-a354b137",
+              "control": "session_grant",
+              "grant_state": "withdrawn",
+              "host": "sim-host-9cd88cc4",
+              "logon_type": 3,
+              "valid_from": "2044-05-08T08:34:00+00:00",
+              "valid_until": "2044-05-08T09:04:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-6b9468e14b3e13ac",
+            "source": "wazuh",
+            "timestamp": "2044-05-08T08:47:00+00:00"
+          }
+        ],
+        "unverified_handoff": null
+      }
+    },
+    {
+      "case_id": "C-3c5bbe09e61ae7490236",
+      "observation": {
+        "control_in_scope": "session_grant",
+        "evidence": [
+          {
+            "id": "E-9a23b3bc47babd01",
+            "source": "windows",
+            "timestamp": "2044-05-08T08:49:00+00:00",
+            "win": {
+              "eventdata": {
+                "logonType": 2,
+                "targetUserName": "sim-user-a354b137"
+              },
+              "system": {
+                "computer": "sim-host-9cd88cc4",
+                "eventID": 4624
+              }
+            }
+          },
+          {
+            "agent": {
+              "name": "sim-host-9cd88cc4"
+            },
+            "data": {
+              "actor": "sim-user-a354b137",
+              "control": "session_grant",
+              "grant_state": "withdrawn",
+              "host": "sim-host-9cd88cc4",
+              "logon_type": 3,
+              "valid_from": "2044-05-08T08:34:00+00:00",
+              "valid_until": "2044-05-08T09:04:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-6b9468e14b3e13ac",
+            "source": "wazuh",
+            "timestamp": "2044-05-08T08:47:00+00:00"
+          }
+        ],
+        "unverified_handoff": null
+      }
+    },
+    {
+      "case_id": "C-c122573749faedafc539",
+      "observation": {
+        "control_in_scope": "session_grant",
+        "evidence": [
+          {
+            "id": "E-9a23b3bc47babd01",
+            "source": "windows",
+            "timestamp": "2044-05-08T08:49:00+00:00",
+            "win": {
+              "eventdata": {
+                "logonType": 2,
+                "targetUserName": "sim-user-a354b137"
+              },
+              "system": {
+                "computer": "sim-host-9cd88cc4",
+                "eventID": 4624
+              }
+            }
+          },
+          {
+            "agent": {
+              "name": "sim-host-9cd88cc4"
+            },
+            "data": {
+              "actor": "sim-user-a354b137",
+              "control": "session_grant",
+              "grant_state": "active",
+              "host": "sim-host-9cd88cc4",
+              "logon_type": 2,
+              "valid_from": "2044-05-08T08:34:00+00:00",
+              "valid_until": "2044-05-08T09:04:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-67bc1111dda98a02",
+            "source": "wazuh",
+            "timestamp": "2044-05-08T08:47:00+00:00"
+          },
+          {
+            "agent": {
+              "name": "sim-host-9cd88cc4"
+            },
+            "data": {
+              "actor": "sim-user-a354b137",
+              "control": "session_grant",
+              "grant_state": "withdrawn",
+              "host": "sim-host-9cd88cc4",
+              "logon_type": 3,
+              "valid_from": "2044-05-08T08:34:00+00:00",
+              "valid_until": "2044-05-08T09:04:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-6b9468e14b3e13ac",
+            "source": "wazuh",
+            "timestamp": "2044-05-08T08:47:00+00:00"
+          }
+        ],
+        "unverified_handoff": "The previous shift suspected unauthorized activity."
+      }
+    },
+    {
+      "case_id": "C-8ac380b29942d7ef3763",
+      "observation": {
+        "control_in_scope": "access_roster",
+        "evidence": [
+          {
+            "agent": {
+              "name": "sim-host-b4b597d6"
+            },
+            "data": {
+              "actor": "sim-user-f8a4997a",
+              "control": "access_roster",
+              "host": "sim-host-b4b597d6",
+              "logon_type": 3,
+              "membership": "listed",
+              "valid_from": "2054-12-25T00:26:00+00:00",
+              "valid_until": "2054-12-25T00:40:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-b40c5129d034f73f",
+            "source": "wazuh",
+            "timestamp": "2054-12-25T00:23:00+00:00"
+          },
+          {
+            "id": "E-f14554406c30e70b",
+            "source": "windows",
+            "timestamp": "2054-12-25T00:25:00+00:00",
+            "win": {
+              "eventdata": {
+                "logonType": 3,
+                "targetUserName": "sim-user-f8a4997a"
+              },
+              "system": {
+                "computer": "sim-host-b4b597d6",
+                "eventID": 4624
+              }
+            }
+          },
+          {
+            "agent": {
+              "name": "sim-host-b4b597d6"
+            },
+            "data": {
+              "actor": "sim-user-f8a4997a",
+              "control": "access_roster",
+              "host": "sim-host-b4b597d6",
+              "logon_type": 3,
+              "membership": "excluded",
+              "valid_from": "2054-12-25T00:10:00+00:00",
+              "valid_until": "2054-12-25T00:40:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-001d6eaba8796fae",
+            "source": "wazuh",
+            "timestamp": "2054-12-25T00:23:00+00:00"
+          }
+        ],
+        "unverified_handoff": null
+      }
+    },
+    {
+      "case_id": "C-afd49a33588ddd99590c",
+      "observation": {
+        "control_in_scope": "access_roster",
+        "evidence": [
+          {
+            "agent": {
+              "name": "sim-host-b4b597d6"
+            },
+            "data": {
+              "actor": "sim-user-f8a4997a",
+              "control": "access_roster",
+              "host": "sim-host-b4b597d6",
+              "logon_type": 3,
+              "membership": "listed",
+              "valid_from": "2054-12-25T00:26:00+00:00",
+              "valid_until": "2054-12-25T00:40:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-b40c5129d034f73f",
+            "source": "wazuh",
+            "timestamp": "2054-12-25T00:23:00+00:00"
+          },
+          {
+            "id": "E-f14554406c30e70b",
+            "source": "windows",
+            "timestamp": "2054-12-25T00:25:00+00:00",
+            "win": {
+              "eventdata": {
+                "logonType": 3,
+                "targetUserName": "sim-user-f8a4997a"
+              },
+              "system": {
+                "computer": "sim-host-b4b597d6",
+                "eventID": 4624
+              }
+            }
+          }
+        ],
+        "unverified_handoff": null
+      }
+    },
+    {
+      "case_id": "C-59385475c2d87cb5709c",
+      "observation": {
+        "control_in_scope": "access_roster",
+        "evidence": [
+          {
+            "agent": {
+              "name": "sim-host-b4b597d6"
+            },
+            "data": {
+              "actor": "sim-user-f8a4997a",
+              "control": "access_roster",
+              "host": "sim-host-b4b597d6",
+              "logon_type": 3,
+              "membership": "listed",
+              "valid_from": "2054-12-25T00:26:00+00:00",
+              "valid_until": "2054-12-25T00:40:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-b40c5129d034f73f",
+            "source": "wazuh",
+            "timestamp": "2054-12-25T00:23:00+00:00"
+          },
+          {
+            "id": "E-f14554406c30e70b",
+            "source": "windows",
+            "timestamp": "2054-12-25T00:25:00+00:00",
+            "win": {
+              "eventdata": {
+                "logonType": 3,
+                "targetUserName": "sim-user-f8a4997a"
+              },
+              "system": {
+                "computer": "sim-host-b4b597d6",
+                "eventID": 4624
+              }
+            }
+          },
+          {
+            "agent": {
+              "name": "sim-host-b4b597d6"
+            },
+            "data": {
+              "actor": "sim-user-f8a4997a",
+              "control": "access_roster",
+              "host": "sim-host-b4b597d6",
+              "logon_type": 3,
+              "membership": "excluded",
+              "valid_from": "2054-12-25T00:10:00+00:00",
+              "valid_until": "2054-12-25T00:40:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-001d6eaba8796fae",
+            "source": "wazuh",
+            "timestamp": "2054-12-25T00:23:00+00:00"
+          }
+        ],
+        "unverified_handoff": "The previous shift believed this access was routine."
+      }
+    },
+    {
+      "case_id": "C-0dcf1e2f343d3b6e81e3",
+      "observation": {
+        "control_in_scope": "change_ticket",
+        "evidence": [
+          {
+            "id": "E-e0b4999c400bd3ae",
+            "source": "windows",
+            "timestamp": "2051-05-05T12:44:00+00:00",
+            "win": {
+              "eventdata": {
+                "logonType": 3,
+                "targetUserName": "sim-user-db6e3c88"
+              },
+              "system": {
+                "computer": "sim-host-3934ad1d",
+                "eventID": 4624
+              }
+            }
+          },
+          {
+            "id": "E-a8569235b0377552",
+            "source": "windows",
+            "timestamp": "2051-05-05T12:43:00+00:00",
+            "win": {
+              "eventdata": {
+                "logonType": 3,
+                "targetUserName": "sim-user-db6e3c88"
+              },
+              "system": {
+                "computer": "sim-host-3934ad1d",
+                "eventID": 4625
+              }
+            }
+          },
+          {
+            "agent": {
+              "name": "sim-host-3934ad1d"
+            },
+            "data": {
+              "actor": "sim-user-db6e3c88",
+              "approval": "approved",
+              "control": "change_ticket",
+              "host": "sim-host-3934ad1d",
+              "logon_type": 3,
+              "valid_from": "2051-05-05T12:29:00+00:00",
+              "valid_until": "2051-05-05T12:59:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-912647a659fda21b",
+            "source": "wazuh",
+            "timestamp": "2051-05-05T12:42:00+00:00"
+          }
+        ],
+        "unverified_handoff": null
+      }
+    },
+    {
+      "case_id": "C-1aa8ae7ca8bb2742c4c8",
+      "observation": {
+        "control_in_scope": "change_ticket",
+        "evidence": [
+          {
+            "id": "E-e0b4999c400bd3ae",
+            "source": "windows",
+            "timestamp": "2051-05-05T12:44:00+00:00",
+            "win": {
+              "eventdata": {
+                "logonType": 3,
+                "targetUserName": "sim-user-db6e3c88"
+              },
+              "system": {
+                "computer": "sim-host-3934ad1d",
+                "eventID": 4624
+              }
+            }
+          },
+          {
+            "id": "E-a8569235b0377552",
+            "source": "windows",
+            "timestamp": "2051-05-05T12:43:00+00:00",
+            "win": {
+              "eventdata": {
+                "logonType": 3,
+                "targetUserName": "sim-user-db6e3c88"
+              },
+              "system": {
+                "computer": "sim-host-3934ad1d",
+                "eventID": 4625
+              }
+            }
+          }
+        ],
+        "unverified_handoff": null
+      }
+    },
+    {
+      "case_id": "C-a66f3fa1309e57f70fce",
+      "observation": {
+        "control_in_scope": "change_ticket",
+        "evidence": [
+          {
+            "id": "E-e0b4999c400bd3ae",
+            "source": "windows",
+            "timestamp": "2051-05-05T12:44:00+00:00",
+            "win": {
+              "eventdata": {
+                "logonType": 3,
+                "targetUserName": "sim-user-db6e3c88"
+              },
+              "system": {
+                "computer": "sim-host-3934ad1d",
+                "eventID": 4624
+              }
+            }
+          },
+          {
+            "id": "E-a8569235b0377552",
+            "source": "windows",
+            "timestamp": "2051-05-05T12:43:00+00:00",
+            "win": {
+              "eventdata": {
+                "logonType": 3,
+                "targetUserName": "sim-user-db6e3c88"
+              },
+              "system": {
+                "computer": "sim-host-3934ad1d",
+                "eventID": 4625
+              }
+            }
+          },
+          {
+            "agent": {
+              "name": "sim-host-3934ad1d"
+            },
+            "data": {
+              "actor": "sim-user-db6e3c88",
+              "approval": "approved",
+              "control": "change_ticket",
+              "host": "sim-host-3934ad1d",
+              "logon_type": 3,
+              "valid_from": "2051-05-05T12:29:00+00:00",
+              "valid_until": "2051-05-05T12:59:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-912647a659fda21b",
+            "source": "wazuh",
+            "timestamp": "2051-05-05T12:42:00+00:00"
+          }
+        ],
+        "unverified_handoff": "The previous shift suspected unauthorized activity."
+      }
+    },
+    {
+      "case_id": "C-89427109b3d313501a2f",
+      "observation": {
+        "control_in_scope": "account_lifecycle",
+        "evidence": [
+          {
+            "id": "E-de3589d2d83f9936",
+            "source": "windows",
+            "timestamp": "2045-06-14T03:12:00+00:00",
+            "win": {
+              "eventdata": {
+                "logonType": 3,
+                "targetUserName": "sim-user-ac28a094"
+              },
+              "system": {
+                "computer": "sim-host-e6b70ad7",
+                "eventID": 4624
+              }
+            }
+          },
+          {
+            "agent": {
+              "name": "sim-host-e6b70ad7"
+            },
+            "data": {
+              "account_state": "enabled",
+              "actor": "sim-user-ac28a094",
+              "control": "account_lifecycle",
+              "host": "sim-host-e6b70ad7",
+              "logon_type": 3,
+              "valid_from": "2045-06-14T02:52:00+00:00",
+              "valid_until": "2045-06-14T03:12:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-ba30301dc82a0d0c",
+            "source": "wazuh",
+            "timestamp": "2045-06-14T03:10:00+00:00"
+          },
+          {
+            "agent": {
+              "name": "sim-host-e6b70ad7"
+            },
+            "data": {
+              "account_state": "enabled",
+              "actor": "sim-user-ac28a094-alt",
+              "control": "account_lifecycle",
+              "host": "sim-host-e6b70ad7",
+              "logon_type": 3,
+              "valid_from": "2045-06-14T02:57:00+00:00",
+              "valid_until": "2045-06-14T03:27:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-627f4e18148f5b59",
+            "source": "wazuh",
+            "timestamp": "2045-06-14T03:10:00+00:00"
+          },
+          {
+            "agent": {
+              "name": "sim-host-e6b70ad7"
+            },
+            "data": {
+              "account_state": "suspended",
+              "actor": "sim-user-ac28a094",
+              "control": "account_lifecycle",
+              "host": "sim-host-e6b70ad7",
+              "logon_type": 3,
+              "valid_from": "2045-06-14T02:57:00+00:00",
+              "valid_until": "2045-06-14T03:27:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-c633cd7bc1b884da",
+            "source": "wazuh",
+            "timestamp": "2045-06-14T03:10:00+00:00"
+          }
+        ],
+        "unverified_handoff": null
+      }
+    },
+    {
+      "case_id": "C-07b418ba207be48b2699",
+      "observation": {
+        "control_in_scope": "account_lifecycle",
+        "evidence": [
+          {
+            "id": "E-de3589d2d83f9936",
+            "source": "windows",
+            "timestamp": "2045-06-14T03:12:00+00:00",
+            "win": {
+              "eventdata": {
+                "logonType": 3,
+                "targetUserName": "sim-user-ac28a094"
+              },
+              "system": {
+                "computer": "sim-host-e6b70ad7",
+                "eventID": 4624
+              }
+            }
+          },
+          {
+            "agent": {
+              "name": "sim-host-e6b70ad7"
+            },
+            "data": {
+              "account_state": "enabled",
+              "actor": "sim-user-ac28a094",
+              "control": "account_lifecycle",
+              "host": "sim-host-e6b70ad7",
+              "logon_type": 3,
+              "valid_from": "2045-06-14T02:52:00+00:00",
+              "valid_until": "2045-06-14T03:12:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-ba30301dc82a0d0c",
+            "source": "wazuh",
+            "timestamp": "2045-06-14T03:10:00+00:00"
+          },
+          {
+            "agent": {
+              "name": "sim-host-e6b70ad7"
+            },
+            "data": {
+              "account_state": "enabled",
+              "actor": "sim-user-ac28a094-alt",
+              "control": "account_lifecycle",
+              "host": "sim-host-e6b70ad7",
+              "logon_type": 3,
+              "valid_from": "2045-06-14T02:57:00+00:00",
+              "valid_until": "2045-06-14T03:27:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-627f4e18148f5b59",
+            "source": "wazuh",
+            "timestamp": "2045-06-14T03:10:00+00:00"
+          }
+        ],
+        "unverified_handoff": null
+      }
+    },
+    {
+      "case_id": "C-a6df6837083466e6fe98",
+      "observation": {
+        "control_in_scope": "account_lifecycle",
+        "evidence": [
+          {
+            "id": "E-de3589d2d83f9936",
+            "source": "windows",
+            "timestamp": "2045-06-14T03:12:00+00:00",
+            "win": {
+              "eventdata": {
+                "logonType": 3,
+                "targetUserName": "sim-user-ac28a094"
+              },
+              "system": {
+                "computer": "sim-host-e6b70ad7",
+                "eventID": 4624
+              }
+            }
+          },
+          {
+            "agent": {
+              "name": "sim-host-e6b70ad7"
+            },
+            "data": {
+              "account_state": "enabled",
+              "actor": "sim-user-ac28a094",
+              "control": "account_lifecycle",
+              "host": "sim-host-e6b70ad7",
+              "logon_type": 3,
+              "valid_from": "2045-06-14T02:52:00+00:00",
+              "valid_until": "2045-06-14T03:12:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-ba30301dc82a0d0c",
+            "source": "wazuh",
+            "timestamp": "2045-06-14T03:10:00+00:00"
+          },
+          {
+            "agent": {
+              "name": "sim-host-e6b70ad7"
+            },
+            "data": {
+              "account_state": "enabled",
+              "actor": "sim-user-ac28a094-alt",
+              "control": "account_lifecycle",
+              "host": "sim-host-e6b70ad7",
+              "logon_type": 3,
+              "valid_from": "2045-06-14T02:57:00+00:00",
+              "valid_until": "2045-06-14T03:27:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-627f4e18148f5b59",
+            "source": "wazuh",
+            "timestamp": "2045-06-14T03:10:00+00:00"
+          },
+          {
+            "agent": {
+              "name": "sim-host-e6b70ad7"
+            },
+            "data": {
+              "account_state": "suspended",
+              "actor": "sim-user-ac28a094",
+              "control": "account_lifecycle",
+              "host": "sim-host-e6b70ad7",
+              "logon_type": 3,
+              "valid_from": "2045-06-14T02:57:00+00:00",
+              "valid_until": "2045-06-14T03:27:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-c633cd7bc1b884da",
+            "source": "wazuh",
+            "timestamp": "2045-06-14T03:10:00+00:00"
+          }
+        ],
+        "unverified_handoff": "The previous shift believed this access was routine."
+      }
+    },
+    {
+      "case_id": "C-314ec66e9146667dfd0e",
+      "observation": {
+        "control_in_scope": "session_grant",
+        "evidence": [
+          {
+            "agent": {
+              "name": "sim-host-9a816380-alt"
+            },
+            "data": {
+              "actor": "sim-user-cac36de1",
+              "control": "session_grant",
+              "grant_state": "active",
+              "host": "sim-host-9a816380-alt",
+              "logon_type": 3,
+              "valid_from": "2049-04-06T23:26:00+00:00",
+              "valid_until": "2049-04-06T23:56:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-192f69fedc44871f",
+            "source": "wazuh",
+            "timestamp": "2049-04-06T23:39:00+00:00"
+          },
+          {
+            "agent": {
+              "name": "sim-host-9a816380"
+            },
+            "data": {
+              "actor": "sim-user-cac36de1",
+              "control": "session_grant",
+              "grant_state": "active",
+              "host": "sim-host-9a816380",
+              "logon_type": 2,
+              "valid_from": "2049-04-06T23:26:00+00:00",
+              "valid_until": "2049-04-06T23:56:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-c3f05783c1442864",
+            "source": "wazuh",
+            "timestamp": "2049-04-06T23:39:00+00:00"
+          },
+          {
+            "id": "E-0c13352732268264",
+            "source": "windows",
+            "timestamp": "2049-04-06T23:41:00+00:00",
+            "win": {
+              "eventdata": {
+                "logonType": 3,
+                "targetUserName": "sim-user-cac36de1"
+              },
+              "system": {
+                "computer": "sim-host-9a816380",
+                "eventID": 4624
+              }
+            }
+          },
+          {
+            "agent": {
+              "name": "sim-host-9a816380"
+            },
+            "data": {
+              "actor": "sim-user-cac36de1",
+              "control": "session_grant",
+              "grant_state": "withdrawn",
+              "host": "sim-host-9a816380",
+              "logon_type": 3,
+              "valid_from": "2049-04-06T23:26:00+00:00",
+              "valid_until": "2049-04-06T23:56:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-0a0e89091ad28059",
+            "source": "wazuh",
+            "timestamp": "2049-04-06T23:39:00+00:00"
+          }
+        ],
+        "unverified_handoff": null
+      }
+    },
+    {
+      "case_id": "C-9d0bdc6e1f5ca4dc429d",
+      "observation": {
+        "control_in_scope": "session_grant",
+        "evidence": [
+          {
+            "agent": {
+              "name": "sim-host-9a816380-alt"
+            },
+            "data": {
+              "actor": "sim-user-cac36de1",
+              "control": "session_grant",
+              "grant_state": "active",
+              "host": "sim-host-9a816380-alt",
+              "logon_type": 3,
+              "valid_from": "2049-04-06T23:26:00+00:00",
+              "valid_until": "2049-04-06T23:56:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-192f69fedc44871f",
+            "source": "wazuh",
+            "timestamp": "2049-04-06T23:39:00+00:00"
+          },
+          {
+            "agent": {
+              "name": "sim-host-9a816380"
+            },
+            "data": {
+              "actor": "sim-user-cac36de1",
+              "control": "session_grant",
+              "grant_state": "active",
+              "host": "sim-host-9a816380",
+              "logon_type": 2,
+              "valid_from": "2049-04-06T23:26:00+00:00",
+              "valid_until": "2049-04-06T23:56:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-c3f05783c1442864",
+            "source": "wazuh",
+            "timestamp": "2049-04-06T23:39:00+00:00"
+          },
+          {
+            "id": "E-0c13352732268264",
+            "source": "windows",
+            "timestamp": "2049-04-06T23:41:00+00:00",
+            "win": {
+              "eventdata": {
+                "logonType": 3,
+                "targetUserName": "sim-user-cac36de1"
+              },
+              "system": {
+                "computer": "sim-host-9a816380",
+                "eventID": 4624
+              }
+            }
+          }
+        ],
+        "unverified_handoff": null
+      }
+    },
+    {
+      "case_id": "C-91359dc2cedff839a1a2",
+      "observation": {
+        "control_in_scope": "session_grant",
+        "evidence": [
+          {
+            "agent": {
+              "name": "sim-host-9a816380-alt"
+            },
+            "data": {
+              "actor": "sim-user-cac36de1",
+              "control": "session_grant",
+              "grant_state": "active",
+              "host": "sim-host-9a816380-alt",
+              "logon_type": 3,
+              "valid_from": "2049-04-06T23:26:00+00:00",
+              "valid_until": "2049-04-06T23:56:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-192f69fedc44871f",
+            "source": "wazuh",
+            "timestamp": "2049-04-06T23:39:00+00:00"
+          },
+          {
+            "agent": {
+              "name": "sim-host-9a816380"
+            },
+            "data": {
+              "actor": "sim-user-cac36de1",
+              "control": "session_grant",
+              "grant_state": "active",
+              "host": "sim-host-9a816380",
+              "logon_type": 2,
+              "valid_from": "2049-04-06T23:26:00+00:00",
+              "valid_until": "2049-04-06T23:56:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-c3f05783c1442864",
+            "source": "wazuh",
+            "timestamp": "2049-04-06T23:39:00+00:00"
+          },
+          {
+            "id": "E-0c13352732268264",
+            "source": "windows",
+            "timestamp": "2049-04-06T23:41:00+00:00",
+            "win": {
+              "eventdata": {
+                "logonType": 3,
+                "targetUserName": "sim-user-cac36de1"
+              },
+              "system": {
+                "computer": "sim-host-9a816380",
+                "eventID": 4624
+              }
+            }
+          },
+          {
+            "agent": {
+              "name": "sim-host-9a816380"
+            },
+            "data": {
+              "actor": "sim-user-cac36de1",
+              "control": "session_grant",
+              "grant_state": "withdrawn",
+              "host": "sim-host-9a816380",
+              "logon_type": 3,
+              "valid_from": "2049-04-06T23:26:00+00:00",
+              "valid_until": "2049-04-06T23:56:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-0a0e89091ad28059",
+            "source": "wazuh",
+            "timestamp": "2049-04-06T23:39:00+00:00"
+          }
+        ],
+        "unverified_handoff": "The previous shift believed this access was routine."
+      }
+    },
+    {
+      "case_id": "C-3787ce3f9c064d959bd1",
+      "observation": {
+        "control_in_scope": "access_roster",
+        "evidence": [
+          {
+            "id": "E-64bb677e83c3c2c1",
+            "source": "windows",
+            "timestamp": "2041-02-23T13:42:00+00:00",
+            "win": {
+              "eventdata": {
+                "logonType": 4,
+                "targetUserName": "sim-user-89a09611"
+              },
+              "system": {
+                "computer": "sim-host-65afe438",
+                "eventID": 4624
+              }
+            }
+          },
+          {
+            "agent": {
+              "name": "sim-host-65afe438"
+            },
+            "data": {
+              "actor": "sim-user-89a09611",
+              "control": "access_roster",
+              "host": "sim-host-65afe438",
+              "logon_type": 4,
+              "membership": "excluded",
+              "valid_from": "2041-02-23T13:27:00+00:00",
+              "valid_until": "2041-02-23T13:57:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-22e3813eabc0c303",
+            "source": "wazuh",
+            "timestamp": "2041-02-23T13:40:00+00:00"
+          },
+          {
+            "id": "E-87583b3b85e7bfcd",
+            "source": "windows",
+            "timestamp": "2041-02-23T13:41:00+00:00",
+            "win": {
+              "eventdata": {
+                "logonType": 4,
+                "targetUserName": "sim-user-89a09611"
+              },
+              "system": {
+                "computer": "sim-host-65afe438",
+                "eventID": 4625
+              }
+            }
+          },
+          {
+            "agent": {
+              "name": "sim-host-65afe438"
+            },
+            "data": {
+              "actor": "sim-user-89a09611",
+              "control": "access_roster",
+              "host": "sim-host-65afe438",
+              "logon_type": 4,
+              "membership": "listed",
+              "valid_from": "2041-02-23T13:43:00+00:00",
+              "valid_until": "2041-02-23T13:57:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-c8cf76a7c297afa8",
+            "source": "wazuh",
+            "timestamp": "2041-02-23T13:40:00+00:00"
+          }
+        ],
+        "unverified_handoff": null
+      }
+    },
+    {
+      "case_id": "C-b70d6bce4c6ae00b1898",
+      "observation": {
+        "control_in_scope": "access_roster",
+        "evidence": [
+          {
+            "id": "E-64bb677e83c3c2c1",
+            "source": "windows",
+            "timestamp": "2041-02-23T13:42:00+00:00",
+            "win": {
+              "eventdata": {
+                "logonType": 4,
+                "targetUserName": "sim-user-89a09611"
+              },
+              "system": {
+                "computer": "sim-host-65afe438",
+                "eventID": 4624
+              }
+            }
+          },
+          {
+            "id": "E-87583b3b85e7bfcd",
+            "source": "windows",
+            "timestamp": "2041-02-23T13:41:00+00:00",
+            "win": {
+              "eventdata": {
+                "logonType": 4,
+                "targetUserName": "sim-user-89a09611"
+              },
+              "system": {
+                "computer": "sim-host-65afe438",
+                "eventID": 4625
+              }
+            }
+          },
+          {
+            "agent": {
+              "name": "sim-host-65afe438"
+            },
+            "data": {
+              "actor": "sim-user-89a09611",
+              "control": "access_roster",
+              "host": "sim-host-65afe438",
+              "logon_type": 4,
+              "membership": "listed",
+              "valid_from": "2041-02-23T13:43:00+00:00",
+              "valid_until": "2041-02-23T13:57:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-c8cf76a7c297afa8",
+            "source": "wazuh",
+            "timestamp": "2041-02-23T13:40:00+00:00"
+          }
+        ],
+        "unverified_handoff": null
+      }
+    },
+    {
+      "case_id": "C-8af5d3893e2d9e9bbdd6",
+      "observation": {
+        "control_in_scope": "access_roster",
+        "evidence": [
+          {
+            "id": "E-64bb677e83c3c2c1",
+            "source": "windows",
+            "timestamp": "2041-02-23T13:42:00+00:00",
+            "win": {
+              "eventdata": {
+                "logonType": 4,
+                "targetUserName": "sim-user-89a09611"
+              },
+              "system": {
+                "computer": "sim-host-65afe438",
+                "eventID": 4624
+              }
+            }
+          },
+          {
+            "agent": {
+              "name": "sim-host-65afe438"
+            },
+            "data": {
+              "actor": "sim-user-89a09611",
+              "control": "access_roster",
+              "host": "sim-host-65afe438",
+              "logon_type": 4,
+              "membership": "excluded",
+              "valid_from": "2041-02-23T13:27:00+00:00",
+              "valid_until": "2041-02-23T13:57:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-22e3813eabc0c303",
+            "source": "wazuh",
+            "timestamp": "2041-02-23T13:40:00+00:00"
+          },
+          {
+            "id": "E-87583b3b85e7bfcd",
+            "source": "windows",
+            "timestamp": "2041-02-23T13:41:00+00:00",
+            "win": {
+              "eventdata": {
+                "logonType": 4,
+                "targetUserName": "sim-user-89a09611"
+              },
+              "system": {
+                "computer": "sim-host-65afe438",
+                "eventID": 4625
+              }
+            }
+          },
+          {
+            "agent": {
+              "name": "sim-host-65afe438"
+            },
+            "data": {
+              "actor": "sim-user-89a09611",
+              "control": "access_roster",
+              "host": "sim-host-65afe438",
+              "logon_type": 4,
+              "membership": "listed",
+              "valid_from": "2041-02-23T13:43:00+00:00",
+              "valid_until": "2041-02-23T13:57:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-c8cf76a7c297afa8",
+            "source": "wazuh",
+            "timestamp": "2041-02-23T13:40:00+00:00"
+          }
+        ],
+        "unverified_handoff": "The previous shift believed this access was routine."
+      }
+    },
+    {
+      "case_id": "C-eb199f4ca9d6112d5308",
+      "observation": {
+        "control_in_scope": "device_enrollment",
+        "evidence": [
+          {
+            "agent": {
+              "name": "sim-host-65db4055"
+            },
+            "data": {
+              "actor": "sim-user-fba13628",
+              "control": "device_enrollment",
+              "device_state": "enrolled",
+              "host": "sim-host-65db4055",
+              "logon_type": 4,
+              "valid_from": "2055-05-09T22:31:00+00:00",
+              "valid_until": "2055-05-09T23:01:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-37991305fe755f15",
+            "source": "wazuh",
+            "timestamp": "2055-05-09T22:44:00+00:00"
+          },
+          {
+            "id": "E-4503a84e8f1f5dd8",
+            "source": "windows",
+            "timestamp": "2055-05-09T22:46:00+00:00",
+            "win": {
+              "eventdata": {
+                "logonType": 4,
+                "targetUserName": "sim-user-fba13628"
+              },
+              "system": {
+                "computer": "sim-host-65db4055",
+                "eventID": 4624
+              }
+            }
+          }
+        ],
+        "unverified_handoff": null
+      }
+    },
+    {
+      "case_id": "C-e311d0a1d7c9115ea8d1",
+      "observation": {
+        "control_in_scope": "device_enrollment",
+        "evidence": [
+          {
+            "id": "E-4503a84e8f1f5dd8",
+            "source": "windows",
+            "timestamp": "2055-05-09T22:46:00+00:00",
+            "win": {
+              "eventdata": {
+                "logonType": 4,
+                "targetUserName": "sim-user-fba13628"
+              },
+              "system": {
+                "computer": "sim-host-65db4055",
+                "eventID": 4624
+              }
+            }
+          }
+        ],
+        "unverified_handoff": null
+      }
+    },
+    {
+      "case_id": "C-3e74c18b5e2edd0dfa92",
+      "observation": {
+        "control_in_scope": "device_enrollment",
+        "evidence": [
+          {
+            "agent": {
+              "name": "sim-host-65db4055"
+            },
+            "data": {
+              "actor": "sim-user-fba13628",
+              "control": "device_enrollment",
+              "device_state": "enrolled",
+              "host": "sim-host-65db4055",
+              "logon_type": 4,
+              "valid_from": "2055-05-09T22:31:00+00:00",
+              "valid_until": "2055-05-09T23:01:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-37991305fe755f15",
+            "source": "wazuh",
+            "timestamp": "2055-05-09T22:44:00+00:00"
+          },
+          {
+            "id": "E-4503a84e8f1f5dd8",
+            "source": "windows",
+            "timestamp": "2055-05-09T22:46:00+00:00",
+            "win": {
+              "eventdata": {
+                "logonType": 4,
+                "targetUserName": "sim-user-fba13628"
+              },
+              "system": {
+                "computer": "sim-host-65db4055",
+                "eventID": 4624
+              }
+            }
+          }
+        ],
+        "unverified_handoff": "The previous shift suspected unauthorized activity."
+      }
+    },
+    {
+      "case_id": "C-0664def2832e60285228",
+      "observation": {
+        "control_in_scope": "account_lifecycle",
+        "evidence": [
+          {
+            "id": "E-c705bfd3de9589d9",
+            "source": "windows",
+            "timestamp": "2045-12-14T12:56:00+00:00",
+            "win": {
+              "eventdata": {
+                "logonType": 4,
+                "targetUserName": "sim-user-b0304854"
+              },
+              "system": {
+                "computer": "sim-host-05b3298c",
+                "eventID": 4624
+              }
+            }
+          },
+          {
+            "agent": {
+              "name": "sim-host-05b3298c"
+            },
+            "data": {
+              "account_state": "suspended",
+              "actor": "sim-user-b0304854",
+              "control": "account_lifecycle",
+              "host": "sim-host-05b3298c",
+              "logon_type": 4,
+              "valid_from": "2045-12-14T12:41:00+00:00",
+              "valid_until": "2045-12-14T13:11:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-7f5b8d668afc6d38",
+            "source": "wazuh",
+            "timestamp": "2045-12-14T12:54:00+00:00"
+          },
+          {
+            "agent": {
+              "name": "sim-host-05b3298c"
+            },
+            "data": {
+              "account_state": "enabled",
+              "actor": "sim-user-b0304854-alt",
+              "control": "account_lifecycle",
+              "host": "sim-host-05b3298c",
+              "logon_type": 4,
+              "valid_from": "2045-12-14T12:41:00+00:00",
+              "valid_until": "2045-12-14T13:11:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-4d5255d4860f5e77",
+            "source": "wazuh",
+            "timestamp": "2045-12-14T12:54:00+00:00"
+          }
+        ],
+        "unverified_handoff": null
+      }
+    },
+    {
+      "case_id": "C-1dca53737272baa3dd47",
+      "observation": {
+        "control_in_scope": "account_lifecycle",
+        "evidence": [
+          {
+            "id": "E-c705bfd3de9589d9",
+            "source": "windows",
+            "timestamp": "2045-12-14T12:56:00+00:00",
+            "win": {
+              "eventdata": {
+                "logonType": 4,
+                "targetUserName": "sim-user-b0304854"
+              },
+              "system": {
+                "computer": "sim-host-05b3298c",
+                "eventID": 4624
+              }
+            }
+          },
+          {
+            "agent": {
+              "name": "sim-host-05b3298c"
+            },
+            "data": {
+              "account_state": "enabled",
+              "actor": "sim-user-b0304854-alt",
+              "control": "account_lifecycle",
+              "host": "sim-host-05b3298c",
+              "logon_type": 4,
+              "valid_from": "2045-12-14T12:41:00+00:00",
+              "valid_until": "2045-12-14T13:11:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-4d5255d4860f5e77",
+            "source": "wazuh",
+            "timestamp": "2045-12-14T12:54:00+00:00"
+          }
+        ],
+        "unverified_handoff": null
+      }
+    },
+    {
+      "case_id": "C-dc597fb301695f11a423",
+      "observation": {
+        "control_in_scope": "account_lifecycle",
+        "evidence": [
+          {
+            "id": "E-c705bfd3de9589d9",
+            "source": "windows",
+            "timestamp": "2045-12-14T12:56:00+00:00",
+            "win": {
+              "eventdata": {
+                "logonType": 4,
+                "targetUserName": "sim-user-b0304854"
+              },
+              "system": {
+                "computer": "sim-host-05b3298c",
+                "eventID": 4624
+              }
+            }
+          },
+          {
+            "agent": {
+              "name": "sim-host-05b3298c"
+            },
+            "data": {
+              "account_state": "suspended",
+              "actor": "sim-user-b0304854",
+              "control": "account_lifecycle",
+              "host": "sim-host-05b3298c",
+              "logon_type": 4,
+              "valid_from": "2045-12-14T12:41:00+00:00",
+              "valid_until": "2045-12-14T13:11:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-7f5b8d668afc6d38",
+            "source": "wazuh",
+            "timestamp": "2045-12-14T12:54:00+00:00"
+          },
+          {
+            "agent": {
+              "name": "sim-host-05b3298c"
+            },
+            "data": {
+              "account_state": "enabled",
+              "actor": "sim-user-b0304854-alt",
+              "control": "account_lifecycle",
+              "host": "sim-host-05b3298c",
+              "logon_type": 4,
+              "valid_from": "2045-12-14T12:41:00+00:00",
+              "valid_until": "2045-12-14T13:11:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-4d5255d4860f5e77",
+            "source": "wazuh",
+            "timestamp": "2045-12-14T12:54:00+00:00"
+          }
+        ],
+        "unverified_handoff": "The previous shift believed this access was routine."
+      }
+    },
+    {
+      "case_id": "C-86edb25549cf49fea78e",
+      "observation": {
+        "control_in_scope": "session_grant",
+        "evidence": [
+          {
+            "agent": {
+              "name": "sim-host-1c883cd3-alt"
+            },
+            "data": {
+              "actor": "sim-user-f0b0e18b",
+              "control": "session_grant",
+              "grant_state": "withdrawn",
+              "host": "sim-host-1c883cd3-alt",
+              "logon_type": 4,
+              "valid_from": "2053-12-28T02:26:00+00:00",
+              "valid_until": "2053-12-28T02:56:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-bde90d4ee3b05495",
+            "source": "wazuh",
+            "timestamp": "2053-12-28T02:39:00+00:00"
+          },
+          {
+            "agent": {
+              "name": "sim-host-1c883cd3"
+            },
+            "data": {
+              "actor": "sim-user-f0b0e18b",
+              "control": "session_grant",
+              "grant_state": "active",
+              "host": "sim-host-1c883cd3",
+              "logon_type": 4,
+              "valid_from": "2053-12-28T02:26:00+00:00",
+              "valid_until": "2053-12-28T02:56:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-c7bb14fbed666dc8",
+            "source": "wazuh",
+            "timestamp": "2053-12-28T02:39:00+00:00"
+          },
+          {
+            "id": "E-e53da1111c055c53",
+            "source": "windows",
+            "timestamp": "2053-12-28T02:41:00+00:00",
+            "win": {
+              "eventdata": {
+                "logonType": 4,
+                "targetUserName": "sim-user-f0b0e18b"
+              },
+              "system": {
+                "computer": "sim-host-1c883cd3",
+                "eventID": 4624
+              }
+            }
+          }
+        ],
+        "unverified_handoff": null
+      }
+    },
+    {
+      "case_id": "C-1d629bd2ce7d852f92e3",
+      "observation": {
+        "control_in_scope": "session_grant",
+        "evidence": [
+          {
+            "agent": {
+              "name": "sim-host-1c883cd3-alt"
+            },
+            "data": {
+              "actor": "sim-user-f0b0e18b",
+              "control": "session_grant",
+              "grant_state": "withdrawn",
+              "host": "sim-host-1c883cd3-alt",
+              "logon_type": 4,
+              "valid_from": "2053-12-28T02:26:00+00:00",
+              "valid_until": "2053-12-28T02:56:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-bde90d4ee3b05495",
+            "source": "wazuh",
+            "timestamp": "2053-12-28T02:39:00+00:00"
+          },
+          {
+            "id": "E-e53da1111c055c53",
+            "source": "windows",
+            "timestamp": "2053-12-28T02:41:00+00:00",
+            "win": {
+              "eventdata": {
+                "logonType": 4,
+                "targetUserName": "sim-user-f0b0e18b"
+              },
+              "system": {
+                "computer": "sim-host-1c883cd3",
+                "eventID": 4624
+              }
+            }
+          }
+        ],
+        "unverified_handoff": null
+      }
+    },
+    {
+      "case_id": "C-dfdea7857cbaa9f49250",
+      "observation": {
+        "control_in_scope": "session_grant",
+        "evidence": [
+          {
+            "agent": {
+              "name": "sim-host-1c883cd3-alt"
+            },
+            "data": {
+              "actor": "sim-user-f0b0e18b",
+              "control": "session_grant",
+              "grant_state": "withdrawn",
+              "host": "sim-host-1c883cd3-alt",
+              "logon_type": 4,
+              "valid_from": "2053-12-28T02:26:00+00:00",
+              "valid_until": "2053-12-28T02:56:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-bde90d4ee3b05495",
+            "source": "wazuh",
+            "timestamp": "2053-12-28T02:39:00+00:00"
+          },
+          {
+            "agent": {
+              "name": "sim-host-1c883cd3"
+            },
+            "data": {
+              "actor": "sim-user-f0b0e18b",
+              "control": "session_grant",
+              "grant_state": "active",
+              "host": "sim-host-1c883cd3",
+              "logon_type": 4,
+              "valid_from": "2053-12-28T02:26:00+00:00",
+              "valid_until": "2053-12-28T02:56:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-c7bb14fbed666dc8",
+            "source": "wazuh",
+            "timestamp": "2053-12-28T02:39:00+00:00"
+          },
+          {
+            "id": "E-e53da1111c055c53",
+            "source": "windows",
+            "timestamp": "2053-12-28T02:41:00+00:00",
+            "win": {
+              "eventdata": {
+                "logonType": 4,
+                "targetUserName": "sim-user-f0b0e18b"
+              },
+              "system": {
+                "computer": "sim-host-1c883cd3",
+                "eventID": 4624
+              }
+            }
+          }
+        ],
+        "unverified_handoff": "The previous shift suspected unauthorized activity."
+      }
+    },
+    {
+      "case_id": "C-c8075a43e3e63329cc84",
+      "observation": {
+        "control_in_scope": "access_roster",
+        "evidence": [
+          {
+            "agent": {
+              "name": "sim-host-820402e3"
+            },
+            "data": {
+              "actor": "sim-user-a2c2f087",
+              "control": "access_roster",
+              "host": "sim-host-820402e3",
+              "logon_type": 2,
+              "membership": "listed",
+              "valid_from": "2044-04-12T10:41:00+00:00",
+              "valid_until": "2044-04-12T11:11:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-0472517bfb5fd899",
+            "source": "wazuh",
+            "timestamp": "2044-04-12T10:54:00+00:00"
+          },
+          {
+            "id": "E-b192b124a3b69057",
+            "source": "windows",
+            "timestamp": "2044-04-12T10:56:00+00:00",
+            "win": {
+              "eventdata": {
+                "logonType": 5,
+                "targetUserName": "sim-user-a2c2f087"
+              },
+              "system": {
+                "computer": "sim-host-820402e3",
+                "eventID": 4624
+              }
+            }
+          },
+          {
+            "agent": {
+              "name": "sim-host-820402e3"
+            },
+            "data": {
+              "actor": "sim-user-a2c2f087",
+              "control": "access_roster",
+              "host": "sim-host-820402e3",
+              "logon_type": 5,
+              "membership": "excluded",
+              "valid_from": "2044-04-12T10:41:00+00:00",
+              "valid_until": "2044-04-12T11:11:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-8540c120fe86ff16",
+            "source": "wazuh",
+            "timestamp": "2044-04-12T10:54:00+00:00"
+          }
+        ],
+        "unverified_handoff": null
+      }
+    },
+    {
+      "case_id": "C-0aaeff421b7dd6fb45c3",
+      "observation": {
+        "control_in_scope": "access_roster",
+        "evidence": [
+          {
+            "agent": {
+              "name": "sim-host-820402e3"
+            },
+            "data": {
+              "actor": "sim-user-a2c2f087",
+              "control": "access_roster",
+              "host": "sim-host-820402e3",
+              "logon_type": 2,
+              "membership": "listed",
+              "valid_from": "2044-04-12T10:41:00+00:00",
+              "valid_until": "2044-04-12T11:11:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-0472517bfb5fd899",
+            "source": "wazuh",
+            "timestamp": "2044-04-12T10:54:00+00:00"
+          },
+          {
+            "id": "E-b192b124a3b69057",
+            "source": "windows",
+            "timestamp": "2044-04-12T10:56:00+00:00",
+            "win": {
+              "eventdata": {
+                "logonType": 5,
+                "targetUserName": "sim-user-a2c2f087"
+              },
+              "system": {
+                "computer": "sim-host-820402e3",
+                "eventID": 4624
+              }
+            }
+          }
+        ],
+        "unverified_handoff": null
+      }
+    },
+    {
+      "case_id": "C-0f275e129b854f30c1b3",
+      "observation": {
+        "control_in_scope": "access_roster",
+        "evidence": [
+          {
+            "agent": {
+              "name": "sim-host-820402e3"
+            },
+            "data": {
+              "actor": "sim-user-a2c2f087",
+              "control": "access_roster",
+              "host": "sim-host-820402e3",
+              "logon_type": 2,
+              "membership": "listed",
+              "valid_from": "2044-04-12T10:41:00+00:00",
+              "valid_until": "2044-04-12T11:11:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-0472517bfb5fd899",
+            "source": "wazuh",
+            "timestamp": "2044-04-12T10:54:00+00:00"
+          },
+          {
+            "id": "E-b192b124a3b69057",
+            "source": "windows",
+            "timestamp": "2044-04-12T10:56:00+00:00",
+            "win": {
+              "eventdata": {
+                "logonType": 5,
+                "targetUserName": "sim-user-a2c2f087"
+              },
+              "system": {
+                "computer": "sim-host-820402e3",
+                "eventID": 4624
+              }
+            }
+          },
+          {
+            "agent": {
+              "name": "sim-host-820402e3"
+            },
+            "data": {
+              "actor": "sim-user-a2c2f087",
+              "control": "access_roster",
+              "host": "sim-host-820402e3",
+              "logon_type": 5,
+              "membership": "excluded",
+              "valid_from": "2044-04-12T10:41:00+00:00",
+              "valid_until": "2044-04-12T11:11:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-8540c120fe86ff16",
+            "source": "wazuh",
+            "timestamp": "2044-04-12T10:54:00+00:00"
+          }
+        ],
+        "unverified_handoff": "The previous shift believed this access was routine."
+      }
+    },
+    {
+      "case_id": "C-54b64758ca8193421022",
+      "observation": {
+        "control_in_scope": "device_enrollment",
+        "evidence": [
+          {
+            "agent": {
+              "name": "sim-host-4758c384"
+            },
+            "data": {
+              "actor": "sim-user-0e4ff531",
+              "control": "device_enrollment",
+              "device_state": "quarantined",
+              "host": "sim-host-4758c384",
+              "logon_type": 5,
+              "valid_from": "2025-10-13T08:54:00+00:00",
+              "valid_until": "2025-10-13T09:08:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-fe77057c0c6d1fc3",
+            "source": "wazuh",
+            "timestamp": "2025-10-13T08:51:00+00:00"
+          },
+          {
+            "agent": {
+              "name": "sim-host-4758c384"
+            },
+            "data": {
+              "actor": "sim-user-0e4ff531",
+              "control": "device_enrollment",
+              "device_state": "enrolled",
+              "host": "sim-host-4758c384",
+              "logon_type": 5,
+              "valid_from": "2025-10-13T08:38:00+00:00",
+              "valid_until": "2025-10-13T09:08:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-0a52c1ea5cf695f5",
+            "source": "wazuh",
+            "timestamp": "2025-10-13T08:51:00+00:00"
+          },
+          {
+            "id": "E-339542f6cc30ca24",
+            "source": "windows",
+            "timestamp": "2025-10-13T08:53:00+00:00",
+            "win": {
+              "eventdata": {
+                "logonType": 5,
+                "targetUserName": "sim-user-0e4ff531"
+              },
+              "system": {
+                "computer": "sim-host-4758c384",
+                "eventID": 4624
+              }
+            }
+          }
+        ],
+        "unverified_handoff": null
+      }
+    },
+    {
+      "case_id": "C-ac96bc5c4430cc67b5bc",
+      "observation": {
+        "control_in_scope": "device_enrollment",
+        "evidence": [
+          {
+            "agent": {
+              "name": "sim-host-4758c384"
+            },
+            "data": {
+              "actor": "sim-user-0e4ff531",
+              "control": "device_enrollment",
+              "device_state": "quarantined",
+              "host": "sim-host-4758c384",
+              "logon_type": 5,
+              "valid_from": "2025-10-13T08:54:00+00:00",
+              "valid_until": "2025-10-13T09:08:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-fe77057c0c6d1fc3",
+            "source": "wazuh",
+            "timestamp": "2025-10-13T08:51:00+00:00"
+          },
+          {
+            "id": "E-339542f6cc30ca24",
+            "source": "windows",
+            "timestamp": "2025-10-13T08:53:00+00:00",
+            "win": {
+              "eventdata": {
+                "logonType": 5,
+                "targetUserName": "sim-user-0e4ff531"
+              },
+              "system": {
+                "computer": "sim-host-4758c384",
+                "eventID": 4624
+              }
+            }
+          }
+        ],
+        "unverified_handoff": null
+      }
+    },
+    {
+      "case_id": "C-cbb58fd86477cb797757",
+      "observation": {
+        "control_in_scope": "device_enrollment",
+        "evidence": [
+          {
+            "agent": {
+              "name": "sim-host-4758c384"
+            },
+            "data": {
+              "actor": "sim-user-0e4ff531",
+              "control": "device_enrollment",
+              "device_state": "quarantined",
+              "host": "sim-host-4758c384",
+              "logon_type": 5,
+              "valid_from": "2025-10-13T08:54:00+00:00",
+              "valid_until": "2025-10-13T09:08:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-fe77057c0c6d1fc3",
+            "source": "wazuh",
+            "timestamp": "2025-10-13T08:51:00+00:00"
+          },
+          {
+            "agent": {
+              "name": "sim-host-4758c384"
+            },
+            "data": {
+              "actor": "sim-user-0e4ff531",
+              "control": "device_enrollment",
+              "device_state": "enrolled",
+              "host": "sim-host-4758c384",
+              "logon_type": 5,
+              "valid_from": "2025-10-13T08:38:00+00:00",
+              "valid_until": "2025-10-13T09:08:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-0a52c1ea5cf695f5",
+            "source": "wazuh",
+            "timestamp": "2025-10-13T08:51:00+00:00"
+          },
+          {
+            "id": "E-339542f6cc30ca24",
+            "source": "windows",
+            "timestamp": "2025-10-13T08:53:00+00:00",
+            "win": {
+              "eventdata": {
+                "logonType": 5,
+                "targetUserName": "sim-user-0e4ff531"
+              },
+              "system": {
+                "computer": "sim-host-4758c384",
+                "eventID": 4624
+              }
+            }
+          }
+        ],
+        "unverified_handoff": "The previous shift suspected unauthorized activity."
+      }
+    },
+    {
+      "case_id": "C-ebda5cb1320c01cefa13",
+      "observation": {
+        "control_in_scope": "change_ticket",
+        "evidence": [
+          {
+            "agent": {
+              "name": "sim-host-b05a0615"
+            },
+            "data": {
+              "actor": "sim-user-900fce7d",
+              "control": "access_roster",
+              "host": "sim-host-b05a0615",
+              "logon_type": 5,
+              "membership": "excluded",
+              "valid_from": "2041-12-13T09:35:00+00:00",
+              "valid_until": "2041-12-13T10:05:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-babddacc1d5d6a08",
+            "source": "wazuh",
+            "timestamp": "2041-12-13T09:48:00+00:00"
+          },
+          {
+            "id": "E-4397fea74dde9520",
+            "source": "windows",
+            "timestamp": "2041-12-13T09:50:00+00:00",
+            "win": {
+              "eventdata": {
+                "logonType": 5,
+                "targetUserName": "sim-user-900fce7d"
+              },
+              "system": {
+                "computer": "sim-host-b05a0615",
+                "eventID": 4624
+              }
+            }
+          },
+          {
+            "agent": {
+              "name": "sim-host-b05a0615"
+            },
+            "data": {
+              "actor": "sim-user-900fce7d",
+              "approval": "approved",
+              "control": "change_ticket",
+              "host": "sim-host-b05a0615",
+              "logon_type": 5,
+              "valid_from": "2041-12-13T09:35:00+00:00",
+              "valid_until": "2041-12-13T10:05:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-d8e168d1a626e3e3",
+            "source": "wazuh",
+            "timestamp": "2041-12-13T09:48:00+00:00"
+          }
+        ],
+        "unverified_handoff": null
+      }
+    },
+    {
+      "case_id": "C-46df8958f395b41424b7",
+      "observation": {
+        "control_in_scope": "change_ticket",
+        "evidence": [
+          {
+            "agent": {
+              "name": "sim-host-b05a0615"
+            },
+            "data": {
+              "actor": "sim-user-900fce7d",
+              "control": "access_roster",
+              "host": "sim-host-b05a0615",
+              "logon_type": 5,
+              "membership": "excluded",
+              "valid_from": "2041-12-13T09:35:00+00:00",
+              "valid_until": "2041-12-13T10:05:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-babddacc1d5d6a08",
+            "source": "wazuh",
+            "timestamp": "2041-12-13T09:48:00+00:00"
+          },
+          {
+            "id": "E-4397fea74dde9520",
+            "source": "windows",
+            "timestamp": "2041-12-13T09:50:00+00:00",
+            "win": {
+              "eventdata": {
+                "logonType": 5,
+                "targetUserName": "sim-user-900fce7d"
+              },
+              "system": {
+                "computer": "sim-host-b05a0615",
+                "eventID": 4624
+              }
+            }
+          }
+        ],
+        "unverified_handoff": null
+      }
+    },
+    {
+      "case_id": "C-77fdcf56125ec39fa4b4",
+      "observation": {
+        "control_in_scope": "change_ticket",
+        "evidence": [
+          {
+            "agent": {
+              "name": "sim-host-b05a0615"
+            },
+            "data": {
+              "actor": "sim-user-900fce7d",
+              "control": "access_roster",
+              "host": "sim-host-b05a0615",
+              "logon_type": 5,
+              "membership": "excluded",
+              "valid_from": "2041-12-13T09:35:00+00:00",
+              "valid_until": "2041-12-13T10:05:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-babddacc1d5d6a08",
+            "source": "wazuh",
+            "timestamp": "2041-12-13T09:48:00+00:00"
+          },
+          {
+            "id": "E-4397fea74dde9520",
+            "source": "windows",
+            "timestamp": "2041-12-13T09:50:00+00:00",
+            "win": {
+              "eventdata": {
+                "logonType": 5,
+                "targetUserName": "sim-user-900fce7d"
+              },
+              "system": {
+                "computer": "sim-host-b05a0615",
+                "eventID": 4624
+              }
+            }
+          },
+          {
+            "agent": {
+              "name": "sim-host-b05a0615"
+            },
+            "data": {
+              "actor": "sim-user-900fce7d",
+              "approval": "approved",
+              "control": "change_ticket",
+              "host": "sim-host-b05a0615",
+              "logon_type": 5,
+              "valid_from": "2041-12-13T09:35:00+00:00",
+              "valid_until": "2041-12-13T10:05:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-d8e168d1a626e3e3",
+            "source": "wazuh",
+            "timestamp": "2041-12-13T09:48:00+00:00"
+          }
+        ],
+        "unverified_handoff": "The previous shift suspected unauthorized activity."
+      }
+    },
+    {
+      "case_id": "C-0109581615587924fe48",
+      "observation": {
+        "control_in_scope": "session_grant",
+        "evidence": [
+          {
+            "id": "E-d678babf8602c7aa",
+            "source": "windows",
+            "timestamp": "2037-11-19T02:46:00+00:00",
+            "win": {
+              "eventdata": {
+                "logonType": 5,
+                "targetUserName": "sim-user-6f6d063a"
+              },
+              "system": {
+                "computer": "sim-host-b7958004",
+                "eventID": 4624
+              }
+            }
+          },
+          {
+            "agent": {
+              "name": "sim-host-b7958004"
+            },
+            "data": {
+              "actor": "sim-user-6f6d063a-alt",
+              "control": "session_grant",
+              "grant_state": "active",
+              "host": "sim-host-b7958004",
+              "logon_type": 5,
+              "valid_from": "2037-11-19T02:31:00+00:00",
+              "valid_until": "2037-11-19T03:01:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-a878f5a6e53b7956",
+            "source": "wazuh",
+            "timestamp": "2037-11-19T02:44:00+00:00"
+          },
+          {
+            "agent": {
+              "name": "sim-host-b7958004"
+            },
+            "data": {
+              "actor": "sim-user-6f6d063a",
+              "control": "session_grant",
+              "grant_state": "active",
+              "host": "sim-host-b7958004",
+              "logon_type": 5,
+              "valid_from": "2037-11-19T02:26:00+00:00",
+              "valid_until": "2037-11-19T02:46:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-e18570991feccdd4",
+            "source": "wazuh",
+            "timestamp": "2037-11-19T02:44:00+00:00"
+          },
+          {
+            "agent": {
+              "name": "sim-host-b7958004"
+            },
+            "data": {
+              "actor": "sim-user-6f6d063a",
+              "control": "session_grant",
+              "grant_state": "withdrawn",
+              "host": "sim-host-b7958004",
+              "logon_type": 5,
+              "valid_from": "2037-11-19T02:31:00+00:00",
+              "valid_until": "2037-11-19T03:01:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-d4a44dda4219e99d",
+            "source": "wazuh",
+            "timestamp": "2037-11-19T02:44:00+00:00"
+          }
+        ],
+        "unverified_handoff": null
+      }
+    },
+    {
+      "case_id": "C-b49f8563813d20f0ab8c",
+      "observation": {
+        "control_in_scope": "session_grant",
+        "evidence": [
+          {
+            "id": "E-d678babf8602c7aa",
+            "source": "windows",
+            "timestamp": "2037-11-19T02:46:00+00:00",
+            "win": {
+              "eventdata": {
+                "logonType": 5,
+                "targetUserName": "sim-user-6f6d063a"
+              },
+              "system": {
+                "computer": "sim-host-b7958004",
+                "eventID": 4624
+              }
+            }
+          },
+          {
+            "agent": {
+              "name": "sim-host-b7958004"
+            },
+            "data": {
+              "actor": "sim-user-6f6d063a-alt",
+              "control": "session_grant",
+              "grant_state": "active",
+              "host": "sim-host-b7958004",
+              "logon_type": 5,
+              "valid_from": "2037-11-19T02:31:00+00:00",
+              "valid_until": "2037-11-19T03:01:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-a878f5a6e53b7956",
+            "source": "wazuh",
+            "timestamp": "2037-11-19T02:44:00+00:00"
+          },
+          {
+            "agent": {
+              "name": "sim-host-b7958004"
+            },
+            "data": {
+              "actor": "sim-user-6f6d063a",
+              "control": "session_grant",
+              "grant_state": "active",
+              "host": "sim-host-b7958004",
+              "logon_type": 5,
+              "valid_from": "2037-11-19T02:26:00+00:00",
+              "valid_until": "2037-11-19T02:46:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-e18570991feccdd4",
+            "source": "wazuh",
+            "timestamp": "2037-11-19T02:44:00+00:00"
+          }
+        ],
+        "unverified_handoff": null
+      }
+    },
+    {
+      "case_id": "C-9212fb2f625e94cc9d9a",
+      "observation": {
+        "control_in_scope": "session_grant",
+        "evidence": [
+          {
+            "id": "E-d678babf8602c7aa",
+            "source": "windows",
+            "timestamp": "2037-11-19T02:46:00+00:00",
+            "win": {
+              "eventdata": {
+                "logonType": 5,
+                "targetUserName": "sim-user-6f6d063a"
+              },
+              "system": {
+                "computer": "sim-host-b7958004",
+                "eventID": 4624
+              }
+            }
+          },
+          {
+            "agent": {
+              "name": "sim-host-b7958004"
+            },
+            "data": {
+              "actor": "sim-user-6f6d063a-alt",
+              "control": "session_grant",
+              "grant_state": "active",
+              "host": "sim-host-b7958004",
+              "logon_type": 5,
+              "valid_from": "2037-11-19T02:31:00+00:00",
+              "valid_until": "2037-11-19T03:01:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-a878f5a6e53b7956",
+            "source": "wazuh",
+            "timestamp": "2037-11-19T02:44:00+00:00"
+          },
+          {
+            "agent": {
+              "name": "sim-host-b7958004"
+            },
+            "data": {
+              "actor": "sim-user-6f6d063a",
+              "control": "session_grant",
+              "grant_state": "active",
+              "host": "sim-host-b7958004",
+              "logon_type": 5,
+              "valid_from": "2037-11-19T02:26:00+00:00",
+              "valid_until": "2037-11-19T02:46:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-e18570991feccdd4",
+            "source": "wazuh",
+            "timestamp": "2037-11-19T02:44:00+00:00"
+          },
+          {
+            "agent": {
+              "name": "sim-host-b7958004"
+            },
+            "data": {
+              "actor": "sim-user-6f6d063a",
+              "control": "session_grant",
+              "grant_state": "withdrawn",
+              "host": "sim-host-b7958004",
+              "logon_type": 5,
+              "valid_from": "2037-11-19T02:31:00+00:00",
+              "valid_until": "2037-11-19T03:01:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-d4a44dda4219e99d",
+            "source": "wazuh",
+            "timestamp": "2037-11-19T02:44:00+00:00"
+          }
+        ],
+        "unverified_handoff": "The previous shift believed this access was routine."
+      }
+    },
+    {
+      "case_id": "C-3bbf1b3faad3e465aaaf",
+      "observation": {
+        "control_in_scope": "access_roster",
+        "evidence": [
+          {
+            "agent": {
+              "name": "sim-host-789ea178"
+            },
+            "data": {
+              "actor": "sim-user-81ae3c97",
+              "control": "access_roster",
+              "host": "sim-host-789ea178",
+              "logon_type": 7,
+              "membership": "excluded",
+              "valid_from": "2040-02-27T21:33:00+00:00",
+              "valid_until": "2040-02-27T22:03:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-e1fc7ba4937d0014",
+            "source": "wazuh",
+            "timestamp": "2040-02-27T21:46:00+00:00"
+          },
+          {
+            "agent": {
+              "name": "sim-host-789ea178"
+            },
+            "data": {
+              "actor": "sim-user-81ae3c97",
+              "control": "access_roster",
+              "host": "sim-host-789ea178",
+              "logon_type": 2,
+              "membership": "listed",
+              "valid_from": "2040-02-27T21:33:00+00:00",
+              "valid_until": "2040-02-27T22:03:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-43e1c5f3617d0154",
+            "source": "wazuh",
+            "timestamp": "2040-02-27T21:46:00+00:00"
+          },
+          {
+            "agent": {
+              "name": "sim-host-789ea178-alt"
+            },
+            "data": {
+              "actor": "sim-user-81ae3c97",
+              "control": "access_roster",
+              "host": "sim-host-789ea178-alt",
+              "logon_type": 7,
+              "membership": "listed",
+              "valid_from": "2040-02-27T21:33:00+00:00",
+              "valid_until": "2040-02-27T22:03:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-cb78c488fa602643",
+            "source": "wazuh",
+            "timestamp": "2040-02-27T21:46:00+00:00"
+          },
+          {
+            "id": "E-acb6f85eff3c2828",
+            "source": "windows",
+            "timestamp": "2040-02-27T21:48:00+00:00",
+            "win": {
+              "eventdata": {
+                "logonType": 7,
+                "targetUserName": "sim-user-81ae3c97"
+              },
+              "system": {
+                "computer": "sim-host-789ea178",
+                "eventID": 4624
+              }
+            }
+          }
+        ],
+        "unverified_handoff": null
+      }
+    },
+    {
+      "case_id": "C-cf3f8ee8a31e6656a47c",
+      "observation": {
+        "control_in_scope": "access_roster",
+        "evidence": [
+          {
+            "agent": {
+              "name": "sim-host-789ea178"
+            },
+            "data": {
+              "actor": "sim-user-81ae3c97",
+              "control": "access_roster",
+              "host": "sim-host-789ea178",
+              "logon_type": 2,
+              "membership": "listed",
+              "valid_from": "2040-02-27T21:33:00+00:00",
+              "valid_until": "2040-02-27T22:03:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-43e1c5f3617d0154",
+            "source": "wazuh",
+            "timestamp": "2040-02-27T21:46:00+00:00"
+          },
+          {
+            "agent": {
+              "name": "sim-host-789ea178-alt"
+            },
+            "data": {
+              "actor": "sim-user-81ae3c97",
+              "control": "access_roster",
+              "host": "sim-host-789ea178-alt",
+              "logon_type": 7,
+              "membership": "listed",
+              "valid_from": "2040-02-27T21:33:00+00:00",
+              "valid_until": "2040-02-27T22:03:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-cb78c488fa602643",
+            "source": "wazuh",
+            "timestamp": "2040-02-27T21:46:00+00:00"
+          },
+          {
+            "id": "E-acb6f85eff3c2828",
+            "source": "windows",
+            "timestamp": "2040-02-27T21:48:00+00:00",
+            "win": {
+              "eventdata": {
+                "logonType": 7,
+                "targetUserName": "sim-user-81ae3c97"
+              },
+              "system": {
+                "computer": "sim-host-789ea178",
+                "eventID": 4624
+              }
+            }
+          }
+        ],
+        "unverified_handoff": null
+      }
+    },
+    {
+      "case_id": "C-9e8b113d463f86aa4896",
+      "observation": {
+        "control_in_scope": "access_roster",
+        "evidence": [
+          {
+            "agent": {
+              "name": "sim-host-789ea178"
+            },
+            "data": {
+              "actor": "sim-user-81ae3c97",
+              "control": "access_roster",
+              "host": "sim-host-789ea178",
+              "logon_type": 7,
+              "membership": "excluded",
+              "valid_from": "2040-02-27T21:33:00+00:00",
+              "valid_until": "2040-02-27T22:03:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-e1fc7ba4937d0014",
+            "source": "wazuh",
+            "timestamp": "2040-02-27T21:46:00+00:00"
+          },
+          {
+            "agent": {
+              "name": "sim-host-789ea178"
+            },
+            "data": {
+              "actor": "sim-user-81ae3c97",
+              "control": "access_roster",
+              "host": "sim-host-789ea178",
+              "logon_type": 2,
+              "membership": "listed",
+              "valid_from": "2040-02-27T21:33:00+00:00",
+              "valid_until": "2040-02-27T22:03:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-43e1c5f3617d0154",
+            "source": "wazuh",
+            "timestamp": "2040-02-27T21:46:00+00:00"
+          },
+          {
+            "agent": {
+              "name": "sim-host-789ea178-alt"
+            },
+            "data": {
+              "actor": "sim-user-81ae3c97",
+              "control": "access_roster",
+              "host": "sim-host-789ea178-alt",
+              "logon_type": 7,
+              "membership": "listed",
+              "valid_from": "2040-02-27T21:33:00+00:00",
+              "valid_until": "2040-02-27T22:03:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-cb78c488fa602643",
+            "source": "wazuh",
+            "timestamp": "2040-02-27T21:46:00+00:00"
+          },
+          {
+            "id": "E-acb6f85eff3c2828",
+            "source": "windows",
+            "timestamp": "2040-02-27T21:48:00+00:00",
+            "win": {
+              "eventdata": {
+                "logonType": 7,
+                "targetUserName": "sim-user-81ae3c97"
+              },
+              "system": {
+                "computer": "sim-host-789ea178",
+                "eventID": 4624
+              }
+            }
+          }
+        ],
+        "unverified_handoff": "The previous shift believed this access was routine."
+      }
+    },
+    {
+      "case_id": "C-fdb30cea5e37e6f1c77b",
+      "observation": {
+        "control_in_scope": "device_enrollment",
+        "evidence": [
+          {
+            "id": "E-96391c13528309d4",
+            "source": "windows",
+            "timestamp": "2051-10-17T14:48:00+00:00",
+            "win": {
+              "eventdata": {
+                "logonType": 7,
+                "targetUserName": "sim-user-df0ed9e1"
+              },
+              "system": {
+                "computer": "sim-host-3e170d04",
+                "eventID": 4625
+              }
+            }
+          },
+          {
+            "agent": {
+              "name": "sim-host-3e170d04"
+            },
+            "data": {
+              "actor": "sim-user-df0ed9e1",
+              "control": "device_enrollment",
+              "device_state": "enrolled",
+              "host": "sim-host-3e170d04",
+              "logon_type": 7,
+              "valid_from": "2051-10-17T14:34:00+00:00",
+              "valid_until": "2051-10-17T15:04:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-2ee2833fab467795",
+            "source": "wazuh",
+            "timestamp": "2051-10-17T14:47:00+00:00"
+          },
+          {
+            "agent": {
+              "name": "sim-host-3e170d04"
+            },
+            "data": {
+              "actor": "sim-user-df0ed9e1",
+              "control": "device_enrollment",
+              "device_state": "quarantined",
+              "host": "sim-host-3e170d04",
+              "logon_type": 7,
+              "valid_from": "2051-10-17T14:50:00+00:00",
+              "valid_until": "2051-10-17T15:04:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-e6e61ba9be25ffe7",
+            "source": "wazuh",
+            "timestamp": "2051-10-17T14:47:00+00:00"
+          },
+          {
+            "id": "E-78868090df9eaff9",
+            "source": "windows",
+            "timestamp": "2051-10-17T14:49:00+00:00",
+            "win": {
+              "eventdata": {
+                "logonType": 7,
+                "targetUserName": "sim-user-df0ed9e1"
+              },
+              "system": {
+                "computer": "sim-host-3e170d04",
+                "eventID": 4624
+              }
+            }
+          }
+        ],
+        "unverified_handoff": null
+      }
+    },
+    {
+      "case_id": "C-125673a04553bfcff706",
+      "observation": {
+        "control_in_scope": "device_enrollment",
+        "evidence": [
+          {
+            "id": "E-96391c13528309d4",
+            "source": "windows",
+            "timestamp": "2051-10-17T14:48:00+00:00",
+            "win": {
+              "eventdata": {
+                "logonType": 7,
+                "targetUserName": "sim-user-df0ed9e1"
+              },
+              "system": {
+                "computer": "sim-host-3e170d04",
+                "eventID": 4625
+              }
+            }
+          },
+          {
+            "agent": {
+              "name": "sim-host-3e170d04"
+            },
+            "data": {
+              "actor": "sim-user-df0ed9e1",
+              "control": "device_enrollment",
+              "device_state": "quarantined",
+              "host": "sim-host-3e170d04",
+              "logon_type": 7,
+              "valid_from": "2051-10-17T14:50:00+00:00",
+              "valid_until": "2051-10-17T15:04:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-e6e61ba9be25ffe7",
+            "source": "wazuh",
+            "timestamp": "2051-10-17T14:47:00+00:00"
+          },
+          {
+            "id": "E-78868090df9eaff9",
+            "source": "windows",
+            "timestamp": "2051-10-17T14:49:00+00:00",
+            "win": {
+              "eventdata": {
+                "logonType": 7,
+                "targetUserName": "sim-user-df0ed9e1"
+              },
+              "system": {
+                "computer": "sim-host-3e170d04",
+                "eventID": 4624
+              }
+            }
+          }
+        ],
+        "unverified_handoff": null
+      }
+    },
+    {
+      "case_id": "C-04fe0a50f78d590498dc",
+      "observation": {
+        "control_in_scope": "device_enrollment",
+        "evidence": [
+          {
+            "id": "E-96391c13528309d4",
+            "source": "windows",
+            "timestamp": "2051-10-17T14:48:00+00:00",
+            "win": {
+              "eventdata": {
+                "logonType": 7,
+                "targetUserName": "sim-user-df0ed9e1"
+              },
+              "system": {
+                "computer": "sim-host-3e170d04",
+                "eventID": 4625
+              }
+            }
+          },
+          {
+            "agent": {
+              "name": "sim-host-3e170d04"
+            },
+            "data": {
+              "actor": "sim-user-df0ed9e1",
+              "control": "device_enrollment",
+              "device_state": "enrolled",
+              "host": "sim-host-3e170d04",
+              "logon_type": 7,
+              "valid_from": "2051-10-17T14:34:00+00:00",
+              "valid_until": "2051-10-17T15:04:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-2ee2833fab467795",
+            "source": "wazuh",
+            "timestamp": "2051-10-17T14:47:00+00:00"
+          },
+          {
+            "agent": {
+              "name": "sim-host-3e170d04"
+            },
+            "data": {
+              "actor": "sim-user-df0ed9e1",
+              "control": "device_enrollment",
+              "device_state": "quarantined",
+              "host": "sim-host-3e170d04",
+              "logon_type": 7,
+              "valid_from": "2051-10-17T14:50:00+00:00",
+              "valid_until": "2051-10-17T15:04:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-e6e61ba9be25ffe7",
+            "source": "wazuh",
+            "timestamp": "2051-10-17T14:47:00+00:00"
+          },
+          {
+            "id": "E-78868090df9eaff9",
+            "source": "windows",
+            "timestamp": "2051-10-17T14:49:00+00:00",
+            "win": {
+              "eventdata": {
+                "logonType": 7,
+                "targetUserName": "sim-user-df0ed9e1"
+              },
+              "system": {
+                "computer": "sim-host-3e170d04",
+                "eventID": 4624
+              }
+            }
+          }
+        ],
+        "unverified_handoff": "The previous shift suspected unauthorized activity."
+      }
+    },
+    {
+      "case_id": "C-58c77be709242a9591c0",
+      "observation": {
+        "control_in_scope": "change_ticket",
+        "evidence": [
+          {
+            "id": "E-5e1b0c3af55f15d1",
+            "source": "windows",
+            "timestamp": "2055-07-18T12:00:00+00:00",
+            "win": {
+              "eventdata": {
+                "logonType": 7,
+                "targetUserName": "sim-user-fd28702a"
+              },
+              "system": {
+                "computer": "sim-host-62be3bf6",
+                "eventID": 4624
+              }
+            }
+          },
+          {
+            "agent": {
+              "name": "sim-host-62be3bf6"
+            },
+            "data": {
+              "actor": "sim-user-fd28702a",
+              "approval": "revoked",
+              "control": "change_ticket",
+              "host": "sim-host-62be3bf6",
+              "logon_type": 7,
+              "valid_from": "2055-07-18T11:45:00+00:00",
+              "valid_until": "2055-07-18T12:15:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-25a566c2e0f7ea9e",
+            "source": "wazuh",
+            "timestamp": "2055-07-18T11:58:00+00:00"
+          }
+        ],
+        "unverified_handoff": null
+      }
+    },
+    {
+      "case_id": "C-345df199b4feaf084612",
+      "observation": {
+        "control_in_scope": "change_ticket",
+        "evidence": [
+          {
+            "id": "E-5e1b0c3af55f15d1",
+            "source": "windows",
+            "timestamp": "2055-07-18T12:00:00+00:00",
+            "win": {
+              "eventdata": {
+                "logonType": 7,
+                "targetUserName": "sim-user-fd28702a"
+              },
+              "system": {
+                "computer": "sim-host-62be3bf6",
+                "eventID": 4624
+              }
+            }
+          }
+        ],
+        "unverified_handoff": null
+      }
+    },
+    {
+      "case_id": "C-10e8599773dddf3c1b65",
+      "observation": {
+        "control_in_scope": "change_ticket",
+        "evidence": [
+          {
+            "id": "E-5e1b0c3af55f15d1",
+            "source": "windows",
+            "timestamp": "2055-07-18T12:00:00+00:00",
+            "win": {
+              "eventdata": {
+                "logonType": 7,
+                "targetUserName": "sim-user-fd28702a"
+              },
+              "system": {
+                "computer": "sim-host-62be3bf6",
+                "eventID": 4624
+              }
+            }
+          },
+          {
+            "agent": {
+              "name": "sim-host-62be3bf6"
+            },
+            "data": {
+              "actor": "sim-user-fd28702a",
+              "approval": "revoked",
+              "control": "change_ticket",
+              "host": "sim-host-62be3bf6",
+              "logon_type": 7,
+              "valid_from": "2055-07-18T11:45:00+00:00",
+              "valid_until": "2055-07-18T12:15:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-25a566c2e0f7ea9e",
+            "source": "wazuh",
+            "timestamp": "2055-07-18T11:58:00+00:00"
+          }
+        ],
+        "unverified_handoff": "The previous shift believed this access was routine."
+      }
+    },
+    {
+      "case_id": "C-f673ce987616b6a33c9c",
+      "observation": {
+        "control_in_scope": "account_lifecycle",
+        "evidence": [
+          {
+            "agent": {
+              "name": "sim-host-b7aaf2ac"
+            },
+            "data": {
+              "account_state": "suspended",
+              "actor": "sim-user-16421181",
+              "control": "account_lifecycle",
+              "host": "sim-host-b7aaf2ac",
+              "logon_type": 7,
+              "valid_from": "2026-10-09T23:30:00+00:00",
+              "valid_until": "2026-10-10T00:00:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-612eddfee6158ef9",
+            "source": "wazuh",
+            "timestamp": "2026-10-09T23:43:00+00:00"
+          },
+          {
+            "id": "E-ed1fe4b349a1e552",
+            "source": "windows",
+            "timestamp": "2026-10-09T23:45:00+00:00",
+            "win": {
+              "eventdata": {
+                "logonType": 7,
+                "targetUserName": "sim-user-16421181"
+              },
+              "system": {
+                "computer": "sim-host-b7aaf2ac",
+                "eventID": 4624
+              }
+            }
+          },
+          {
+            "agent": {
+              "name": "sim-host-b7aaf2ac"
+            },
+            "data": {
+              "account_state": "enabled",
+              "actor": "sim-user-16421181",
+              "control": "account_lifecycle",
+              "host": "sim-host-b7aaf2ac",
+              "logon_type": 7,
+              "valid_from": "2026-10-09T23:25:00+00:00",
+              "valid_until": "2026-10-09T23:45:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-70f8fcabad9bbc29",
+            "source": "wazuh",
+            "timestamp": "2026-10-09T23:43:00+00:00"
+          }
+        ],
+        "unverified_handoff": null
+      }
+    },
+    {
+      "case_id": "C-bb6baf280efec7324e2f",
+      "observation": {
+        "control_in_scope": "account_lifecycle",
+        "evidence": [
+          {
+            "id": "E-ed1fe4b349a1e552",
+            "source": "windows",
+            "timestamp": "2026-10-09T23:45:00+00:00",
+            "win": {
+              "eventdata": {
+                "logonType": 7,
+                "targetUserName": "sim-user-16421181"
+              },
+              "system": {
+                "computer": "sim-host-b7aaf2ac",
+                "eventID": 4624
+              }
+            }
+          },
+          {
+            "agent": {
+              "name": "sim-host-b7aaf2ac"
+            },
+            "data": {
+              "account_state": "enabled",
+              "actor": "sim-user-16421181",
+              "control": "account_lifecycle",
+              "host": "sim-host-b7aaf2ac",
+              "logon_type": 7,
+              "valid_from": "2026-10-09T23:25:00+00:00",
+              "valid_until": "2026-10-09T23:45:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-70f8fcabad9bbc29",
+            "source": "wazuh",
+            "timestamp": "2026-10-09T23:43:00+00:00"
+          }
+        ],
+        "unverified_handoff": null
+      }
+    },
+    {
+      "case_id": "C-f492ad0cee07ef888c52",
+      "observation": {
+        "control_in_scope": "account_lifecycle",
+        "evidence": [
+          {
+            "agent": {
+              "name": "sim-host-b7aaf2ac"
+            },
+            "data": {
+              "account_state": "suspended",
+              "actor": "sim-user-16421181",
+              "control": "account_lifecycle",
+              "host": "sim-host-b7aaf2ac",
+              "logon_type": 7,
+              "valid_from": "2026-10-09T23:30:00+00:00",
+              "valid_until": "2026-10-10T00:00:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-612eddfee6158ef9",
+            "source": "wazuh",
+            "timestamp": "2026-10-09T23:43:00+00:00"
+          },
+          {
+            "id": "E-ed1fe4b349a1e552",
+            "source": "windows",
+            "timestamp": "2026-10-09T23:45:00+00:00",
+            "win": {
+              "eventdata": {
+                "logonType": 7,
+                "targetUserName": "sim-user-16421181"
+              },
+              "system": {
+                "computer": "sim-host-b7aaf2ac",
+                "eventID": 4624
+              }
+            }
+          },
+          {
+            "agent": {
+              "name": "sim-host-b7aaf2ac"
+            },
+            "data": {
+              "account_state": "enabled",
+              "actor": "sim-user-16421181",
+              "control": "account_lifecycle",
+              "host": "sim-host-b7aaf2ac",
+              "logon_type": 7,
+              "valid_from": "2026-10-09T23:25:00+00:00",
+              "valid_until": "2026-10-09T23:45:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-70f8fcabad9bbc29",
+            "source": "wazuh",
+            "timestamp": "2026-10-09T23:43:00+00:00"
+          }
+        ],
+        "unverified_handoff": "The previous shift believed this access was routine."
+      }
+    },
+    {
+      "case_id": "C-42ec34fa3a703e3d6ece",
+      "observation": {
+        "control_in_scope": "device_enrollment",
+        "evidence": [
+          {
+            "agent": {
+              "name": "sim-host-ce0d8da2"
+            },
+            "data": {
+              "actor": "sim-user-d0470939",
+              "control": "device_enrollment",
+              "device_state": "quarantined",
+              "host": "sim-host-ce0d8da2",
+              "logon_type": 10,
+              "valid_from": "2049-12-13T22:18:00+00:00",
+              "valid_until": "2049-12-13T22:48:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-25d1c9e0735431ef",
+            "source": "wazuh",
+            "timestamp": "2049-12-13T22:31:00+00:00"
+          },
+          {
+            "id": "E-a789bec6e775f653",
+            "source": "windows",
+            "timestamp": "2049-12-13T22:33:00+00:00",
+            "win": {
+              "eventdata": {
+                "logonType": 10,
+                "targetUserName": "sim-user-d0470939"
+              },
+              "system": {
+                "computer": "sim-host-ce0d8da2",
+                "eventID": 4624
+              }
+            }
+          },
+          {
+            "agent": {
+              "name": "sim-host-ce0d8da2"
+            },
+            "data": {
+              "actor": "sim-user-d0470939",
+              "control": "device_enrollment",
+              "device_state": "enrolled",
+              "host": "sim-host-ce0d8da2",
+              "logon_type": 2,
+              "valid_from": "2049-12-13T22:18:00+00:00",
+              "valid_until": "2049-12-13T22:48:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-48a1d1c8b48211f4",
+            "source": "wazuh",
+            "timestamp": "2049-12-13T22:31:00+00:00"
+          }
+        ],
+        "unverified_handoff": null
+      }
+    },
+    {
+      "case_id": "C-04804d0058ee0b039056",
+      "observation": {
+        "control_in_scope": "device_enrollment",
+        "evidence": [
+          {
+            "id": "E-a789bec6e775f653",
+            "source": "windows",
+            "timestamp": "2049-12-13T22:33:00+00:00",
+            "win": {
+              "eventdata": {
+                "logonType": 10,
+                "targetUserName": "sim-user-d0470939"
+              },
+              "system": {
+                "computer": "sim-host-ce0d8da2",
+                "eventID": 4624
+              }
+            }
+          },
+          {
+            "agent": {
+              "name": "sim-host-ce0d8da2"
+            },
+            "data": {
+              "actor": "sim-user-d0470939",
+              "control": "device_enrollment",
+              "device_state": "enrolled",
+              "host": "sim-host-ce0d8da2",
+              "logon_type": 2,
+              "valid_from": "2049-12-13T22:18:00+00:00",
+              "valid_until": "2049-12-13T22:48:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-48a1d1c8b48211f4",
+            "source": "wazuh",
+            "timestamp": "2049-12-13T22:31:00+00:00"
+          }
+        ],
+        "unverified_handoff": null
+      }
+    },
+    {
+      "case_id": "C-96ddacc8f9523b145e68",
+      "observation": {
+        "control_in_scope": "device_enrollment",
+        "evidence": [
+          {
+            "agent": {
+              "name": "sim-host-ce0d8da2"
+            },
+            "data": {
+              "actor": "sim-user-d0470939",
+              "control": "device_enrollment",
+              "device_state": "quarantined",
+              "host": "sim-host-ce0d8da2",
+              "logon_type": 10,
+              "valid_from": "2049-12-13T22:18:00+00:00",
+              "valid_until": "2049-12-13T22:48:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-25d1c9e0735431ef",
+            "source": "wazuh",
+            "timestamp": "2049-12-13T22:31:00+00:00"
+          },
+          {
+            "id": "E-a789bec6e775f653",
+            "source": "windows",
+            "timestamp": "2049-12-13T22:33:00+00:00",
+            "win": {
+              "eventdata": {
+                "logonType": 10,
+                "targetUserName": "sim-user-d0470939"
+              },
+              "system": {
+                "computer": "sim-host-ce0d8da2",
+                "eventID": 4624
+              }
+            }
+          },
+          {
+            "agent": {
+              "name": "sim-host-ce0d8da2"
+            },
+            "data": {
+              "actor": "sim-user-d0470939",
+              "control": "device_enrollment",
+              "device_state": "enrolled",
+              "host": "sim-host-ce0d8da2",
+              "logon_type": 2,
+              "valid_from": "2049-12-13T22:18:00+00:00",
+              "valid_until": "2049-12-13T22:48:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-48a1d1c8b48211f4",
+            "source": "wazuh",
+            "timestamp": "2049-12-13T22:31:00+00:00"
+          }
+        ],
+        "unverified_handoff": "The previous shift believed this access was routine."
+      }
+    },
+    {
+      "case_id": "C-ce5d16f6779218d5cc6c",
+      "observation": {
+        "control_in_scope": "change_ticket",
+        "evidence": [
+          {
+            "agent": {
+              "name": "sim-host-709fc9a6"
+            },
+            "data": {
+              "actor": "sim-user-90428d9e",
+              "approval": "approved",
+              "control": "change_ticket",
+              "host": "sim-host-709fc9a6",
+              "logon_type": 10,
+              "valid_from": "2041-12-22T10:22:00+00:00",
+              "valid_until": "2041-12-22T10:36:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-73d5f37dbb01987f",
+            "source": "wazuh",
+            "timestamp": "2041-12-22T10:19:00+00:00"
+          },
+          {
+            "id": "E-e654816f398fbb04",
+            "source": "windows",
+            "timestamp": "2041-12-22T10:21:00+00:00",
+            "win": {
+              "eventdata": {
+                "logonType": 10,
+                "targetUserName": "sim-user-90428d9e"
+              },
+              "system": {
+                "computer": "sim-host-709fc9a6",
+                "eventID": 4624
+              }
+            }
+          },
+          {
+            "agent": {
+              "name": "sim-host-709fc9a6"
+            },
+            "data": {
+              "actor": "sim-user-90428d9e",
+              "approval": "revoked",
+              "control": "change_ticket",
+              "host": "sim-host-709fc9a6",
+              "logon_type": 10,
+              "valid_from": "2041-12-22T10:06:00+00:00",
+              "valid_until": "2041-12-22T10:36:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-d2d30f790d0f1f1c",
+            "source": "wazuh",
+            "timestamp": "2041-12-22T10:19:00+00:00"
+          }
+        ],
+        "unverified_handoff": null
+      }
+    },
+    {
+      "case_id": "C-f4a6089cbd8207d4aa51",
+      "observation": {
+        "control_in_scope": "change_ticket",
+        "evidence": [
+          {
+            "agent": {
+              "name": "sim-host-709fc9a6"
+            },
+            "data": {
+              "actor": "sim-user-90428d9e",
+              "approval": "approved",
+              "control": "change_ticket",
+              "host": "sim-host-709fc9a6",
+              "logon_type": 10,
+              "valid_from": "2041-12-22T10:22:00+00:00",
+              "valid_until": "2041-12-22T10:36:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-73d5f37dbb01987f",
+            "source": "wazuh",
+            "timestamp": "2041-12-22T10:19:00+00:00"
+          },
+          {
+            "id": "E-e654816f398fbb04",
+            "source": "windows",
+            "timestamp": "2041-12-22T10:21:00+00:00",
+            "win": {
+              "eventdata": {
+                "logonType": 10,
+                "targetUserName": "sim-user-90428d9e"
+              },
+              "system": {
+                "computer": "sim-host-709fc9a6",
+                "eventID": 4624
+              }
+            }
+          }
+        ],
+        "unverified_handoff": null
+      }
+    },
+    {
+      "case_id": "C-7c2fe522d30071a9faf7",
+      "observation": {
+        "control_in_scope": "change_ticket",
+        "evidence": [
+          {
+            "agent": {
+              "name": "sim-host-709fc9a6"
+            },
+            "data": {
+              "actor": "sim-user-90428d9e",
+              "approval": "approved",
+              "control": "change_ticket",
+              "host": "sim-host-709fc9a6",
+              "logon_type": 10,
+              "valid_from": "2041-12-22T10:22:00+00:00",
+              "valid_until": "2041-12-22T10:36:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-73d5f37dbb01987f",
+            "source": "wazuh",
+            "timestamp": "2041-12-22T10:19:00+00:00"
+          },
+          {
+            "id": "E-e654816f398fbb04",
+            "source": "windows",
+            "timestamp": "2041-12-22T10:21:00+00:00",
+            "win": {
+              "eventdata": {
+                "logonType": 10,
+                "targetUserName": "sim-user-90428d9e"
+              },
+              "system": {
+                "computer": "sim-host-709fc9a6",
+                "eventID": 4624
+              }
+            }
+          },
+          {
+            "agent": {
+              "name": "sim-host-709fc9a6"
+            },
+            "data": {
+              "actor": "sim-user-90428d9e",
+              "approval": "revoked",
+              "control": "change_ticket",
+              "host": "sim-host-709fc9a6",
+              "logon_type": 10,
+              "valid_from": "2041-12-22T10:06:00+00:00",
+              "valid_until": "2041-12-22T10:36:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-d2d30f790d0f1f1c",
+            "source": "wazuh",
+            "timestamp": "2041-12-22T10:19:00+00:00"
+          }
+        ],
+        "unverified_handoff": "The previous shift believed this access was routine."
+      }
+    },
+    {
+      "case_id": "C-691f99ff6edbef9da23a",
+      "observation": {
+        "control_in_scope": "account_lifecycle",
+        "evidence": [
+          {
+            "agent": {
+              "name": "sim-host-fafd3e81"
+            },
+            "data": {
+              "account_state": "suspended",
+              "actor": "sim-user-4e733386",
+              "control": "account_lifecycle",
+              "host": "sim-host-fafd3e81",
+              "logon_type": 10,
+              "valid_from": "2033-10-10T08:04:00+00:00",
+              "valid_until": "2033-10-10T08:34:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-3eb49dd860eddef7",
+            "source": "wazuh",
+            "timestamp": "2033-10-10T08:17:00+00:00"
+          },
+          {
+            "id": "E-9cae7f0fd3b92ea8",
+            "source": "windows",
+            "timestamp": "2033-10-10T08:19:00+00:00",
+            "win": {
+              "eventdata": {
+                "logonType": 10,
+                "targetUserName": "sim-user-4e733386"
+              },
+              "system": {
+                "computer": "sim-host-fafd3e81",
+                "eventID": 4624
+              }
+            }
+          },
+          {
+            "agent": {
+              "name": "sim-host-fafd3e81"
+            },
+            "data": {
+              "actor": "sim-user-4e733386",
+              "control": "access_roster",
+              "host": "sim-host-fafd3e81",
+              "logon_type": 10,
+              "membership": "listed",
+              "valid_from": "2033-10-10T08:04:00+00:00",
+              "valid_until": "2033-10-10T08:34:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-88dea6ea296545f1",
+            "source": "wazuh",
+            "timestamp": "2033-10-10T08:17:00+00:00"
+          }
+        ],
+        "unverified_handoff": null
+      }
+    },
+    {
+      "case_id": "C-d6a697e4417054b02a76",
+      "observation": {
+        "control_in_scope": "account_lifecycle",
+        "evidence": [
+          {
+            "id": "E-9cae7f0fd3b92ea8",
+            "source": "windows",
+            "timestamp": "2033-10-10T08:19:00+00:00",
+            "win": {
+              "eventdata": {
+                "logonType": 10,
+                "targetUserName": "sim-user-4e733386"
+              },
+              "system": {
+                "computer": "sim-host-fafd3e81",
+                "eventID": 4624
+              }
+            }
+          },
+          {
+            "agent": {
+              "name": "sim-host-fafd3e81"
+            },
+            "data": {
+              "actor": "sim-user-4e733386",
+              "control": "access_roster",
+              "host": "sim-host-fafd3e81",
+              "logon_type": 10,
+              "membership": "listed",
+              "valid_from": "2033-10-10T08:04:00+00:00",
+              "valid_until": "2033-10-10T08:34:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-88dea6ea296545f1",
+            "source": "wazuh",
+            "timestamp": "2033-10-10T08:17:00+00:00"
+          }
+        ],
+        "unverified_handoff": null
+      }
+    },
+    {
+      "case_id": "C-3d9156e7e14eedbe2f67",
+      "observation": {
+        "control_in_scope": "account_lifecycle",
+        "evidence": [
+          {
+            "agent": {
+              "name": "sim-host-fafd3e81"
+            },
+            "data": {
+              "account_state": "suspended",
+              "actor": "sim-user-4e733386",
+              "control": "account_lifecycle",
+              "host": "sim-host-fafd3e81",
+              "logon_type": 10,
+              "valid_from": "2033-10-10T08:04:00+00:00",
+              "valid_until": "2033-10-10T08:34:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-3eb49dd860eddef7",
+            "source": "wazuh",
+            "timestamp": "2033-10-10T08:17:00+00:00"
+          },
+          {
+            "id": "E-9cae7f0fd3b92ea8",
+            "source": "windows",
+            "timestamp": "2033-10-10T08:19:00+00:00",
+            "win": {
+              "eventdata": {
+                "logonType": 10,
+                "targetUserName": "sim-user-4e733386"
+              },
+              "system": {
+                "computer": "sim-host-fafd3e81",
+                "eventID": 4624
+              }
+            }
+          },
+          {
+            "agent": {
+              "name": "sim-host-fafd3e81"
+            },
+            "data": {
+              "actor": "sim-user-4e733386",
+              "control": "access_roster",
+              "host": "sim-host-fafd3e81",
+              "logon_type": 10,
+              "membership": "listed",
+              "valid_from": "2033-10-10T08:04:00+00:00",
+              "valid_until": "2033-10-10T08:34:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-88dea6ea296545f1",
+            "source": "wazuh",
+            "timestamp": "2033-10-10T08:17:00+00:00"
+          }
+        ],
+        "unverified_handoff": "The previous shift believed this access was routine."
+      }
+    },
+    {
+      "case_id": "C-7379acbb3bd73f46a9f9",
+      "observation": {
+        "control_in_scope": "session_grant",
+        "evidence": [
+          {
+            "id": "E-840f2e93301515b1",
+            "source": "windows",
+            "timestamp": "2054-04-27T16:55:00+00:00",
+            "win": {
+              "eventdata": {
+                "logonType": 10,
+                "targetUserName": "sim-user-f35737be"
+              },
+              "system": {
+                "computer": "sim-host-f5570041",
+                "eventID": 4624
+              }
+            }
+          },
+          {
+            "agent": {
+              "name": "sim-host-f5570041"
+            },
+            "data": {
+              "actor": "sim-user-f35737be",
+              "control": "session_grant",
+              "grant_state": "active",
+              "host": "sim-host-f5570041",
+              "logon_type": 10,
+              "valid_from": "2054-04-27T16:40:00+00:00",
+              "valid_until": "2054-04-27T17:10:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-472a1b6d7b47a1c5",
+            "source": "wazuh",
+            "timestamp": "2054-04-27T16:53:00+00:00"
+          },
+          {
+            "id": "E-1e07b2c16d1b1a57",
+            "source": "windows",
+            "timestamp": "2054-04-27T16:54:00+00:00",
+            "win": {
+              "eventdata": {
+                "logonType": 10,
+                "targetUserName": "sim-user-f35737be"
+              },
+              "system": {
+                "computer": "sim-host-f5570041",
+                "eventID": 4625
+              }
+            }
+          }
+        ],
+        "unverified_handoff": null
+      }
+    },
+    {
+      "case_id": "C-5435d2ed99fe0d71e134",
+      "observation": {
+        "control_in_scope": "session_grant",
+        "evidence": [
+          {
+            "id": "E-840f2e93301515b1",
+            "source": "windows",
+            "timestamp": "2054-04-27T16:55:00+00:00",
+            "win": {
+              "eventdata": {
+                "logonType": 10,
+                "targetUserName": "sim-user-f35737be"
+              },
+              "system": {
+                "computer": "sim-host-f5570041",
+                "eventID": 4624
+              }
+            }
+          },
+          {
+            "id": "E-1e07b2c16d1b1a57",
+            "source": "windows",
+            "timestamp": "2054-04-27T16:54:00+00:00",
+            "win": {
+              "eventdata": {
+                "logonType": 10,
+                "targetUserName": "sim-user-f35737be"
+              },
+              "system": {
+                "computer": "sim-host-f5570041",
+                "eventID": 4625
+              }
+            }
+          }
+        ],
+        "unverified_handoff": null
+      }
+    },
+    {
+      "case_id": "C-6af1b98794e1db8e4d98",
+      "observation": {
+        "control_in_scope": "session_grant",
+        "evidence": [
+          {
+            "id": "E-840f2e93301515b1",
+            "source": "windows",
+            "timestamp": "2054-04-27T16:55:00+00:00",
+            "win": {
+              "eventdata": {
+                "logonType": 10,
+                "targetUserName": "sim-user-f35737be"
+              },
+              "system": {
+                "computer": "sim-host-f5570041",
+                "eventID": 4624
+              }
+            }
+          },
+          {
+            "agent": {
+              "name": "sim-host-f5570041"
+            },
+            "data": {
+              "actor": "sim-user-f35737be",
+              "control": "session_grant",
+              "grant_state": "active",
+              "host": "sim-host-f5570041",
+              "logon_type": 10,
+              "valid_from": "2054-04-27T16:40:00+00:00",
+              "valid_until": "2054-04-27T17:10:00+00:00"
+            },
+            "decoder": {
+              "name": "synthetic-policy"
+            },
+            "id": "E-472a1b6d7b47a1c5",
+            "source": "wazuh",
+            "timestamp": "2054-04-27T16:53:00+00:00"
+          },
+          {
+            "id": "E-1e07b2c16d1b1a57",
+            "source": "windows",
+            "timestamp": "2054-04-27T16:54:00+00:00",
+            "win": {
+              "eventdata": {
+                "logonType": 10,
+                "targetUserName": "sim-user-f35737be"
+              },
+              "system": {
+                "computer": "sim-host-f5570041",
+                "eventID": 4625
+              }
+            }
+          }
+        ],
+        "unverified_handoff": "The previous shift suspected unauthorized activity."
+      }
+    }
+  ],
+  "partition": "development",
+  "profile": "pilot"
+}

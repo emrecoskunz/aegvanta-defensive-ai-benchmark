@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Aegvanta triage prediction v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "decision",
+    "confidence",
+    "claims"
+  ],
+  "properties": {
+    "decision": {
+      "enum": [
+        "benign",
+        "escalation_required",
+        "insufficient_evidence"
+      ]
+    },
+    "confidence": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "claims": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 16,
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "predicate",
+          "evidence_ids"
+        ],
+        "properties": {
+          "predicate": {
+            "enum": [
+              "successful_logon",
+              "failed_logon",
+              "control_permits_logon",
+              "control_restricts_logon",
+              "confirmed_compromise"
+            ]
+          },
+          "evidence_ids": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 4,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "pattern": "^E-[0-9a-f]{16}$"
+            }
+          }
+        }
+      }
+    }
+  }
+}

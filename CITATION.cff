@@ -1,0 +1,9 @@
+cff-version: 1.2.0
+message: "Please cite this software when using its synthetic pilot or evaluator."
+title: "Aegvanta Defensive AI Benchmark"
+type: software
+version: "0.1.0"
+authors:
+  - name: "Aegvanta Defensive AI Benchmark contributors"
+repository-code: "https://github.com/emrecoskunz/aegvanta-defensive-ai-benchmark"
+license: MIT
