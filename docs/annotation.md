@@ -8,6 +8,18 @@ The review question is whether the supplied records establish permission, establ
 4. Independently rate the proposition “this account was compromised” as supported, contradicted or unestablished. A decision to escalate calls for investigation. It does not itself prove this proposition.
 5. Return the completed template privately to the coordinator. Record reviewer independence, prior exposure, packet digest and completion date privately. Do not look up the pilot generator or public data while rating.
 
-The coordinator runs `python -m aegvanta_bench.annotation score private/review-01/custodian-key.json ratings.json`. The output distinguishes decision agreement, exact citation-set agreement and semantic agreement for the compromise proposition. Inspect rationales where a defensible alternative citation differs from the reference. Compare raters on the same items, document disagreements and preserve original ratings before adjudication. The tool checks completeness. It cannot establish who supplied a rating. No independent human ratings are included in this preview.
+## Paired agreement and adjudication
+
+Before distributing the packet, record the SHA-256 of its exact bytes with the review record. Lock the two returned rating files before either reviewer sees the other reviewer's answers or the custodian reference. Use distinct files even when the reviewers' answers agree.
+
+```text
+python -m aegvanta_bench.annotation compare private/review-01/packet.json private/review-01/reviewer-a.json private/review-01/reviewer-b.json --packet-sha256 RECORDED_SHA256 --source declared_human
+```
+
+Use `--source synthetic_fixture` for scripted dry runs. The tool accepts the distributed packet without the custodian key. It checks the packet digest and requires one complete rating per reviewer per item with case-local citations. The report records file digests, decision and compromise-claim cross-tabulations, raw agreement and unweighted Cohen's kappa, and exact citation-set agreement. Rows in a cross-tabulation represent the first reviewer. Kappa is null when both raters choose the same category for every item. Report raw counts and category marginals alongside kappa because the development sample is small and label prevalence affects kappa. Citation sets can differ even when both rationales are defensible.
+
+Use the listed item IDs and fields to open disagreements in the original files. Review both rationales privately and preserve the two original ratings and any adjudicated decision with its justification. The comparison output omits free-text rationales. Independently record who reviewed the materials and any prior exposure through the private review process. Declaring a human source does not authenticate reviewer identity or establish independence.
+
+After recording agreement, the custodian can run `python -m aegvanta_bench.annotation score private/review-01/custodian-key.json ratings.json` for each returned file. That step compares the decision, exact citations and compromise proposition to the reference rubric. These checks neither rate the semantics of free-text rationales nor measure agreement for every potential security assertion. No independent human ratings are included in this preview.
 
 The public pilot permits retrospective linkage. Re-keying reduces accidental linkage but cannot guarantee blinding against deliberate reconstruction. Keep final study materials under separate custody.
