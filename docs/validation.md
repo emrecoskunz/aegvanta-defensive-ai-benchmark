@@ -34,6 +34,25 @@ python -m experiments.evidence_join_review --private-directory private/join-revi
 
 The issuer randomly assigns each of the 24 source families to one review item, with two items per join axis and expected decision combination. The reviewer kit remaps event and principal identifiers, shifts timestamps and shuffles record order. It excludes the join axes, decisions, source-family mappings, and expected citations. Distribute only the issued ZIP to each authorized reviewer. Keep the issuance receipt and key private. Compare and score returned files with the existing [case-level annotation tools](annotation.md#paired-agreement-and-adjudication), using the packet digest in the receipt. Document prior exposure and reviewer independence separately. Publicly described source patterns can still be recognized.
 
+### Compare saved responses on the matched controls
+
+The same controls support a separate offline contrast of two saved conditions for one model. Build and record distinct plans before acquisition. A complete pair accounts for 576 request slots per repeat across both arms, irrespective of whether any results are available. This example prepares synthetic requests and runs no acquisition.
+
+```sh
+python -m experiments.evidence_join_capture plan --source-kind synthetic_fixture --capture-id joins-standard --provider openai --model fixture-only --condition standard --repeats 2 --output-token-cap 256 --out runs/joins-standard-plan.json
+python -m experiments.evidence_join_capture plan --source-kind synthetic_fixture --capture-id joins-grounded --provider openai --model fixture-only --condition grounded --repeats 2 --output-token-cap 256 --out runs/joins-grounded-plan.json
+python -m experiments.evidence_join_capture requests --plan runs/joins-standard-plan.json --out runs/joins-standard-requests.json
+python -m experiments.evidence_join_capture requests --plan runs/joins-grounded-plan.json --out runs/joins-grounded-requests.json
+```
+
+Use the [saved native capture layout](offline-transcripts.md#import-an-existing-provider-export). Record a raw body or a null response for every case and repeat. The `requests` artifact contains the exact outbound adapter bodies indexed by case ID. Keep the case ID outside the request body and reserve `provider_export` for captures from separately authorized collection. Preserve the exact capture bytes and their SHA-256 digests.
+
+```sh
+python -m experiments.evidence_join_capture compare --standard runs/joins-standard-plan.json runs/joins-standard-capture.json STANDARD_CAPTURE_SHA256 --grounded runs/joins-grounded-plan.json runs/joins-grounded-capture.json GROUNDED_CAPTURE_SHA256 --out runs/joins-comparison.json
+```
+
+The comparison requires supported citations for all three decisions to count a triple as supported. Unsupported claims are measured separately. Missing, refused or malformed outcomes remain in the case and triple denominators. The report includes per-axis counts and paired percentile intervals over source families, with all axes, variants and repeats retained together. This exploratory contrast uses authored public development controls. Report scripted results using their fixture provenance and keep the contrast separate from the registered final study.
+
 ## Threshold-fit sensitivity
 
 From the source checkout, run `python -m experiments.calibration_sensitivity --provider baseline --out runs/baseline-threshold-sensitivity.json` or select `--provider mock`. This offline diagnostic uses only the six public calibration families. It reports unthresholded decisions, the in-sample fit and score, and six leave-one-family-out refits. Every refit excludes all variants of the omitted family. The pooled result uses each omitted row once and divides counts by their respective denominators. Each fold reports its escalation support, so a fit with zero restricting families remains visible. A null threshold defers every case. Recall and rate are null for zero eligible cases.

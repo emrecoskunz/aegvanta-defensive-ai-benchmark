@@ -150,26 +150,33 @@ def matched_cases(template, axis):
     return cases
 
 
-def report(root, provider, condition):
+def development_controls(root):
     observations, fingerprint = development_observations(root)
     templates, published = cue_audit(observations)
     if not templates:
         raise ValueError("No complete development control templates")
+    by_axis = {
+        axis: [case for template in templates for case in matched_cases(template, axis)]
+        for axis in AXES
+    }
+    return by_axis, published, fingerprint
+
+
+def report(root, provider, condition):
+    controls, published, fingerprint = development_controls(root)
     by_axis, fixture = {}, OFFLINE[provider]()
-    for axis in AXES:
-        cases = [
-            case for template in templates for case in matched_cases(template, axis)
-        ]
+    for axis, cases in controls.items():
         rows = evaluate(cases, fixture, condition)
+        families = len({case.family for case in cases})
         by_axis[axis] = {
-            "families": len({case.family for case in cases}),
+            "families": families,
             "cases": len(cases),
             "label_counts": dict(Counter(case.label for case in cases)),
             "correct_decisions": sum(row["truth"] == row["prediction"] for row in rows),
             "supported_decisions": sum(row["decision_supported"] for row in rows),
             "asserted_claims": sum(row["claims"] for row in rows),
             "unsupported_claims": sum(row["unsupported"] for row in rows),
-            "correct_if_invariant_within_each_matched_triple": len(templates),
+            "correct_if_invariant_within_each_matched_triple": families,
             "control_sha256": digest(
                 [
                     [case.case_id, case.observation, case.label, case.required_ids]
