@@ -14,6 +14,18 @@ The two folds have distinct family and evidence IDs. Families still reuse a smal
 
 The calibration fold contains five permitting families and one restricting family. Dropping that one family leaves zero restricting complete cases. Report per-class support, pre-threshold metrics and achieved coverage. The 10% empirical selective-risk rule provides no population error guarantee. The historical 90/90 result measures consistency with a simplified rubric. A real event ID on a compromise assertion still fails semantic entailment. The negative mock fixture exposes this failure.
 
+## Matched development evidence joins
+
+```sh
+python -m experiments.evidence_join_controls --provider baseline --out runs/evidence-joins.json
+```
+
+The published development observations expose a record-count cue. All eight observations with three Wazuh control records require escalation. A rule that takes the first Wazuh state without joining it to the logon gets 13 of 24 complete observations correct. Taking the last yields 15 of 24. These descriptive counts come from the released development set alone.
+
+The diagnostic derives four sets of matched triples from its 24 complete development observations. Each triple keeps the number of records, ordered record IDs, policy states and handoff constant. It changes which permitting, restricting or nonapplicable record matches the logon on the actor, host, logon type or validity interval. The varied fields also keep their value multisets fixed. Each triple requires one benign decision, one escalation and one abstention. A rule giving the same valid decision across a triple gets exactly one of three correct. The separate pilot rubric implementation checks the authored expected outcomes, and the evaluator checks support separately from decision accuracy.
+
+Use `--provider mock` to exercise the poor scripted fixture. The groups share 24 source families across axes. They are designed controls for the development rubric and supply neither 288 independent observations nor a model performance result. Keep reports separate from the preregistered study and from calibration. The command reads the integrity-listed public development file and uses no provider API.
+
 ## Threshold-fit sensitivity
 
 From the source checkout, run `python -m experiments.calibration_sensitivity --provider baseline --out runs/baseline-threshold-sensitivity.json` or select `--provider mock`. This offline diagnostic uses only the six public calibration families. It reports unthresholded decisions, the in-sample fit and score, and six leave-one-family-out refits. Every refit excludes all variants of the omitted family. The pooled result uses each omitted row once and divides counts by their respective denominators. Each fold reports its escalation support, so a fit with zero restricting families remains visible. A null threshold defers every case. Recall and rate are null for zero eligible cases.
