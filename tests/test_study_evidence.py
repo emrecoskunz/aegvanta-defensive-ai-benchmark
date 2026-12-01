@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 from aegvanta_bench.dataset import canonical, digest
 from experiments.frozen_acquisition import METHOD
+from experiments.frozen_claim_review import PARTITION
 from experiments.frozen_study import INTERVAL
 from experiments.frozen_usage import collect_costs
 from experiments.request_budget import STATUSES
@@ -154,6 +155,43 @@ def report_fixture(profile, kind="synthetic_fixture"):
     return reports
 
 
+def review_fixture(reports, source="synthetic_fixture"):
+    manifest, acquisition = reports["manifest"], reports["acquisition"]
+    design = manifest["design"]
+    arms = sorted(product(design["models"], design["conditions"]))
+    planned = 2 * len(design["variants"]) * len(arms)
+    return {
+        "version": 1,
+        "partition": PARTITION,
+        "study_manifest_sha256": manifest["manifest_sha256"],
+        "transcript_source": manifest["settings"]["source_kind"],
+        "review_plan_sha256": manifest["settings"]["semantic_review_plan_sha256"],
+        "ratings_source": source,
+        "provider_origin_verified": False,
+        "human_independence_verified": False,
+        "trial": 2,
+        "sampled_families": 2,
+        "claim_count": 5,
+        "response_counts": {
+            "planned": planned,
+            "failed": 1,
+            "invalid_prediction": 0,
+            "valid_prediction": planned - 1,
+        },
+        "file_sha256": {
+            name: digest("fictional-review-file", name)
+            for name in ("packet", "custodian", "first", "second")
+        },
+        "disagreements": [{"item": "PRIVATE-REVIEW-ALIAS", "predicate": "fixture"}],
+        **{
+            name: digest(
+                [acquisition[name][model][condition] for model, condition in arms]
+            )
+            for name in ("plan_sha256", "transcript_sha256")
+        },
+    }
+
+
 class StudyEvidenceTests(unittest.TestCase):
     def test_synthetic_report_sets_keep_provider_and_budget_scope_separate(self):
         for profile, expected in (("openai", 3240), ("anthropic", 4320)):
@@ -172,6 +210,7 @@ class StudyEvidenceTests(unittest.TestCase):
                 self.assertEqual(result["scheduled_main_slots"], expected)
                 self.assertEqual(result["held_out_cases_loaded"], 0)
                 self.assertIsNone(result["declared_usage_coverage"])
+                self.assertNotIn("semantic_review", result)
                 self.assertFalse(result["execution_authorized"])
 
     def test_separately_pinned_cross_study_reports_are_rejected(self):
@@ -228,3 +267,46 @@ class StudyEvidenceTests(unittest.TestCase):
             ValueError, "matching provider export and funding program"
         ):
             verify_reports(pin(changed))
+
+    def test_semantic_review_matches_all_arms_and_preserves_declared_ratings_source(
+        self,
+    ):
+        for profile, source, expected in (
+            ("openai", "synthetic_fixture", 12),
+            ("anthropic", "declared_human", 24),
+        ):
+            with self.subTest(profile=profile, source=source):
+                reports = report_fixture(profile)
+                reports["review"] = review_fixture(reports, source)
+                documents = pin(reports)
+                result = verify_reports(documents)
+                self.assertEqual(
+                    result["semantic_review"],
+                    {
+                        "ratings_source": source,
+                        "trial": 2,
+                        "sampled_families": 2,
+                        "planned_slots": expected,
+                        "claim_count": 5,
+                        "human_independence_verified": False,
+                    },
+                )
+                self.assertEqual(
+                    result["report_file_sha256"]["review"], documents["review"][1]
+                )
+                self.assertNotIn(b"PRIVATE-REVIEW-ALIAS", canonical(result))
+
+    def test_repinned_review_from_different_capture_or_plan_is_rejected(self):
+        reports = report_fixture("anthropic")
+        current = review_fixture(reports)
+        for field, value in (
+            ("transcript_sha256", digest("other-capture-set")),
+            ("review_plan_sha256", digest("other-selection")),
+            ("human_independence_verified", True),
+        ):
+            with (
+                self.subTest(field=field),
+                self.assertRaisesRegex(ValueError, f"review disagrees on {field}"),
+            ):
+                reports["review"] = dict(current, **{field: value})
+                verify_reports(pin(reports))

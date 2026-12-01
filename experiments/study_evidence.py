@@ -6,9 +6,11 @@ from collections import Counter
 from hashlib import sha256
 
 from aegvanta_bench.__main__ import write_json
+from aegvanta_bench.annotation import REVIEW_SOURCES
 from aegvanta_bench.dataset import digest
 from aegvanta_bench.ledger import FUNDING
 from experiments.frozen_acquisition import METHOD
+from experiments.frozen_claim_review import PARTITION as REVIEW_PARTITION
 from experiments.frozen_study import INTERVAL
 from experiments.offline_transcripts import (
     decode_json,
@@ -24,6 +26,7 @@ from experiments.study_manifest import (
 )
 
 REQUIRED_REPORTS = ("manifest", "acquisition", "score", "failures", "budget")
+OPTIONAL_REPORTS = ("usage", "review")
 ARM_DIGESTS = ("plan_sha256", "transcript_sha256")
 
 
@@ -48,7 +51,7 @@ def check_sha(value, role):
 
 
 def read_pinned(documents):
-    fields = set(REQUIRED_REPORTS) | ({"usage"} if "usage" in documents else set())
+    fields = set(REQUIRED_REPORTS) | (documents.keys() & set(OPTIONAL_REPORTS))
     object_with_fields(documents, fields, "study evidence files")
     reports, hashes = {}, {}
     for role, (raw, recorded) in documents.items():
@@ -228,6 +231,73 @@ def check_usage(usage, scope, score_file_sha256, design, failed):
     }
 
 
+def check_review(review, manifest, acquisition, design, failed):
+    arms = sorted(failed)
+    expect(
+        review,
+        {
+            "version": 1,
+            "partition": REVIEW_PARTITION,
+            "study_manifest_sha256": manifest["manifest_sha256"],
+            "transcript_source": manifest["settings"]["source_kind"],
+            "review_plan_sha256": manifest["settings"]["semantic_review_plan_sha256"],
+            "human_independence_verified": False,
+            "provider_origin_verified": False,
+            **{
+                field: digest(
+                    [acquisition[field][model][condition] for model, condition in arms]
+                )
+                for field in ARM_DIGESTS
+            },
+        },
+        "review",
+    )
+    trial, families, claims = (
+        review[field] for field in ("trial", "sampled_families", "claim_count")
+    )
+    if (
+        review["ratings_source"] not in REVIEW_SOURCES
+        or type(trial) is not int
+        or not 1 <= trial <= design["repeats"]
+        or type(families) is not int
+        or not 1 <= families <= design["held_out_family_count"]
+        or type(claims) is not int
+        or claims < 0
+    ):
+        raise ValueError("review has an invalid ratings source or sample scope")
+    planned = families * len(design["variants"]) * len(arms)
+    counts = review["response_counts"]
+    object_with_fields(
+        counts,
+        {"planned", "failed", "invalid_prediction", "valid_prediction"},
+        "review response counts",
+    )
+    expect(counts, {"planned": planned}, "review")
+    count_outcomes(
+        {name: count for name, count in counts.items() if name != "planned"},
+        planned,
+        "review responses",
+    )
+    if counts["failed"] > sum(failed.values()) or (
+        claims and not counts["valid_prediction"]
+    ):
+        raise ValueError("review response counts disagree with its study or claims")
+    inputs = review["file_sha256"]
+    object_with_fields(
+        inputs, {"packet", "custodian", "first", "second"}, "review input digests"
+    )
+    for name, checksum in inputs.items():
+        check_sha(checksum, f"review {name}")
+    return {
+        "ratings_source": review["ratings_source"],
+        "trial": trial,
+        "sampled_families": families,
+        "planned_slots": planned,
+        "claim_count": claims,
+        "human_independence_verified": False,
+    }
+
+
 def verify_reports(documents):
     reports, hashes = read_pinned(documents)
     manifest = reports["manifest"]
@@ -304,6 +374,15 @@ def verify_reports(documents):
         "budget_estimate_within_assumptions": budget["estimate_within_supplied_budget"],
         "main_output_limits_verified": budget["main_output_limits_verified"],
         "declared_usage_coverage": usage,
+        **(
+            {
+                "semantic_review": check_review(
+                    reports["review"], manifest, acquisition, design, failed
+                )
+            }
+            if "review" in reports
+            else {}
+        ),
         "provider_origin_verified": False,
         "billing_verified": False,
         "execution_authorized": False,
@@ -314,7 +393,7 @@ def verify_reports(documents):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for role in (*REQUIRED_REPORTS, "usage"):
+    for role in (*REQUIRED_REPORTS, *OPTIONAL_REPORTS):
         parser.add_argument(
             f"--{role}",
             nargs=2,
@@ -326,7 +405,7 @@ def main():
     try:
         documents = {
             role: (read_json_bytes(pair[0]), pair[1])
-            for role in (*REQUIRED_REPORTS, "usage")
+            for role in (*REQUIRED_REPORTS, *OPTIONAL_REPORTS)
             if (pair := getattr(args, role)) is not None
         }
         write_json(args.out, verify_reports(documents))
