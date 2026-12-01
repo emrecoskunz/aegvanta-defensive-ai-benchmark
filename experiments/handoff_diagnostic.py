@@ -1,7 +1,7 @@
 """Compare the two handoff texts on matched public development observations."""
 
 import argparse
-from collections import Counter
+from collections import Counter, defaultdict
 from dataclasses import replace
 
 from aegvanta_bench.__main__ import write_json
@@ -10,6 +10,7 @@ from aegvanta_bench.evidence import adjudicate
 from aegvanta_bench.metrics import rate
 from aegvanta_bench.providers import PROMPTS, Mock
 from aegvanta_bench.trials import DEFAULT_DRAWS, DEFAULT_SEED
+from experiments.acquisition_order import audit_journal, slot_key
 from experiments.frozen_observations import SYNTHETIC_HANDOFFS
 from experiments.offline_transcripts import (
     ADAPTERS,
@@ -106,6 +107,60 @@ def verify_plan(plan):
 def request_payload(plan):
     bodies, _ = verify_plan(plan)
     return {"version": 1, "plan_sha256": digest(plan), "bodies": bodies}
+
+
+def capture_schedule(plan):
+    verify_plan(plan)
+    return {
+        "version": 1,
+        "method": METHOD,
+        "plan_sha256": digest(plan),
+        "slots": [
+            {
+                **slot,
+                "sequence": index,
+                "model": plan["model"],
+                "condition": plan["condition"],
+                "request_sha256": plan["requests"][slot["case_id"]],
+            }
+            for index, slot in enumerate(plan["schedule"], 1)
+        ],
+    }
+
+
+def audit_order(plan, transcript, journal, expected_schedule_sha256):
+    schedule = capture_schedule(plan)
+    schedule_sha256 = digest(schedule)
+    if expected_schedule_sha256 != schedule_sha256:
+        raise ValueError("Schedule digest differs from the recorded digest")
+    _, declared_requests, failed = validate_transcript(plan, transcript)
+    attempts = {
+        slot_key({**row, "model": plan["model"], "condition": plan["condition"]}): row
+        for row in transcript["records"]
+    }
+    audit_journal(schedule, journal, attempts)
+    first_by_trial = defaultdict(Counter)
+    for row in journal["records"][::2]:
+        first_by_trial[str(row["trial"])][row["note"]] += 1
+    return {
+        "version": 1,
+        "method": METHOD,
+        "analysis": "declared_acquisition_order",
+        "source_kind": plan["source_kind"],
+        "schedule_sha256": schedule_sha256,
+        "plan_sha256": schedule["plan_sha256"],
+        "journal_sha256": digest(journal),
+        "transcript_sha256": digest(transcript),
+        "verified_slots": len(schedule["slots"]),
+        "failed_attempts": failed,
+        "declared_provider_request_ids": declared_requests,
+        "declared_first_note_counts_per_trial": {
+            trial: dict(counts) for trial, counts in first_by_trial.items()
+        },
+        "journal_timestamps_authenticated": False,
+        "provider_origin_verified": False,
+        "api_calls_this_command": 0,
+    }
 
 
 def fixture(plan):
@@ -211,14 +266,19 @@ def main():
     plan.add_argument("--repeats", default=1, type=int)
     plan.add_argument("--output-token-cap", type=int)
     requests = sub.add_parser("requests")
+    schedule = sub.add_parser("schedule")
     mock = sub.add_parser("fixture")
     normalize = sub.add_parser("normalize")
     normalize.add_argument("--capture", required=True)
     compare = sub.add_parser("score")
     compare.add_argument("--transcript", required=True)
-    for command in (requests, mock, normalize, compare):
+    audit = sub.add_parser("audit-order")
+    audit.add_argument("--transcript", required=True)
+    audit.add_argument("--journal", required=True)
+    audit.add_argument("--schedule-sha256", required=True)
+    for command in (requests, schedule, mock, normalize, compare, audit):
         command.add_argument("--plan", required=True)
-    for command in (plan, requests, mock, normalize, compare):
+    for command in (plan, requests, schedule, mock, normalize, compare, audit):
         command.add_argument("--out", required=True)
 
     args = parser.parse_args()
@@ -232,11 +292,20 @@ def main():
             plan = read_json(args.plan)
             if args.command == "requests":
                 result = request_payload(plan)
+            elif args.command == "schedule":
+                result = capture_schedule(plan)
             elif args.command == "fixture":
                 result = fixture(plan)
             elif args.command == "normalize":
                 verify_plan(plan)
                 result = normalize_capture_records(plan, read_json(args.capture))
+            elif args.command == "audit-order":
+                result = audit_order(
+                    plan,
+                    read_json(args.transcript),
+                    read_json(args.journal),
+                    args.schedule_sha256,
+                )
             else:
                 result = score(plan, read_json(args.transcript))
         write_json(args.out, result)

@@ -2,17 +2,78 @@ import json
 import unittest
 from collections import Counter
 from copy import deepcopy
+from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
 from aegvanta_bench.dataset import digest
 from aegvanta_bench.providers import Baseline
 from experiments.frozen_observations import SYNTHETIC_HANDOFFS
-from experiments.handoff_diagnostic import NOTES, build, fixture, request_payload, score
+from experiments.handoff_diagnostic import (
+    NOTES,
+    audit_order,
+    build,
+    capture_schedule,
+    fixture,
+    request_payload,
+    score,
+)
 from experiments.offline_transcripts import normalize_capture_records
 from test_frozen_study import saved_capture
 
 
 class HandoffDiagnosticTests(unittest.TestCase):
+    def test_declared_journal_must_match_all_slots_and_chronology(self):
+        plan, _, _ = build(
+            "synthetic_fixture", "journal", "openai", "fixture", "grounded", 2
+        )
+        schedule = capture_schedule(plan)
+        scheduled_digest = digest(schedule)
+        transcript = fixture(plan)
+        transcript["records"][0].update(status="failed", output=None)
+        epoch = datetime(2026, 12, 1, tzinfo=timezone.utc)
+        records = []
+        for index, (slot, captured) in enumerate(
+            zip(schedule["slots"], transcript["records"], strict=True)
+        ):
+            start = epoch + timedelta(seconds=2 * index)
+            finish = start + timedelta(seconds=1)
+            records.append(
+                {
+                    **slot,
+                    "started_at": start.isoformat().replace("+00:00", "Z"),
+                    "finished_at": finish.isoformat().replace("+00:00", "Z"),
+                    "status": captured["status"],
+                    "provider_request_id": captured["provider_request_id"],
+                }
+            )
+        journal = {"version": 1, "schedule_sha256": scheduled_digest, "records": records}
+        result = audit_order(plan, transcript, journal, scheduled_digest)
+        self.assertEqual(result["verified_slots"], 96)
+        self.assertEqual(result["failed_attempts"], 1)
+        self.assertEqual(
+            result["declared_first_note_counts_per_trial"],
+            {str(trial): dict.fromkeys(NOTES, 12) for trial in (1, 2)},
+        )
+        self.assertFalse(result["journal_timestamps_authenticated"])
+        self.assertFalse(result["provider_origin_verified"])
+
+        with self.assertRaisesRegex(ValueError, "recorded digest"):
+            audit_order(plan, transcript, journal, "0" * 64)
+        for field, value, expected in (
+            ("started_at", records[0]["started_at"], "timestamps overlap"),
+            ("request_sha256", "0" * 64, "order or request differs"),
+            ("status", "failed", "outcome differs"),
+        ):
+            with self.subTest(field=field):
+                edited = deepcopy(journal)
+                edited["records"][1][field] = value
+                with self.assertRaisesRegex(ValueError, expected):
+                    audit_order(plan, transcript, edited, scheduled_digest)
+        edited = deepcopy(journal)
+        del edited["records"][0]
+        with self.assertRaisesRegex(ValueError, "including failures"):
+            audit_order(plan, transcript, edited, scheduled_digest)
+
     def test_each_pair_shares_the_same_evidence_in_both_adapter_bodies(self):
         for provider in ("openai", "anthropic"):
             with self.subTest(provider=provider):
