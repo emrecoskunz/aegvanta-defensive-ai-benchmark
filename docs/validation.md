@@ -20,6 +20,20 @@ From the source checkout, run `python -m experiments.calibration_sensitivity --p
 
 Escalation recall measures correct accepted escalations among all escalation-required rows. A false benign closure is an accepted benign decision on such a row. A deferral includes invalid responses, explicit abstentions and below-threshold decisions. Record these outcomes separately. The cross-fitted estimate uses the same small authored pilot and provides a sensitivity check of threshold selection. It cannot certify population-level risk or substitute for the independent final test.
 
+## Escalation-family support in saved calibration captures
+
+Run the analysis with the plan and transcript from the [saved calibration example](offline-transcripts.md#fit-and-verify-a-saved-calibration-cutoff).
+
+```sh
+python -m experiments.calibration_family_risk --calibration-plan runs/calibration-plan.json --calibration-transcript runs/calibration.json --out runs/calibration-family-risk.json
+```
+
+The diagnostic counts a family as a false closure if any escalation-required variant or repeat receives an accepted benign decision. It separately counts families with at least one correct accepted escalation and no false closure, and families where every required slot was deferred. Failed or invalid outputs stay in their assigned slots and cannot count as successful escalations. Keep the repeat budget fixed when interpreting this family-level outcome.
+
+The fixed exploratory grid contains cutoffs 0.00, 0.50, 0.70, 0.80, 0.90 and 0.95. One-sided Clopper–Pearson limits use a Bonferroni adjustment for these six cutoffs within each arm. This computation assumes independent and identically distributed escalation families. The pilot consists of authored scenarios and does not establish that assumption. Even zero false closures among the pilot's one escalation family gives an adjusted upper bound of about 99.2%. With zero observed closures, at least 46 independent escalation families would be needed to reach the illustrative 10% limit on this grid. Widening the repeat count cannot add independent families. Always interpret low closure counts alongside deferral.
+
+The command reads only the public calibration partition and reports capture provenance. It leaves the preregistered cutoff rule and study endpoints unchanged. The illustrative 10% bound targets false closures per family and differs from the preregistered empirical selective error per accepted prediction.
+
 The machine-readable preview protocol fixes the primary and companion endpoints, interval procedure, candidate model IDs and two distinct study sizes before any real-model run. Versioned prompt text ships in the package. A release timestamp provides public provenance; it does not establish third-party registration. [Protocol](../aegvanta_bench/prereg-v1.json) · [Prompts](../aegvanta_bench/prompts-v1.json)
 
 The runtime protocol digest covers the packaged Python and JSON files. A source change can produce a different digest even when the data integrity manifest and prompt and metric definitions match. Keep the evaluator revision with the freeze and run an existing locked evaluation with its matching revision. The threshold-fit diagnostic lives outside that digest and publishes its own input protocol and data digests.
