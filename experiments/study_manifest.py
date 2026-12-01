@@ -39,6 +39,18 @@ CUSTODY_FIELDS = {
     "references_sha256",
 }
 PREREG_FIELDS = ("primary", "companion_endpoint", "secondary", "unit", "interval")
+DESIGN_FIELDS = (
+    "models",
+    "conditions",
+    "variants",
+    "held_out_family_count",
+    "repeats",
+    "main_calls",
+    "calibration",
+    "calls_before_retry_reserve",
+    "public_design_sha256",
+    "planning_scope_sha256",
+)
 GUIDES = ("docs/annotation.md", "docs/claim-review.md")
 COMPANION_SOURCES = (
     "acquisition_order.py",
@@ -56,6 +68,7 @@ COMPANION_SOURCES = (
     "provider_capture.py",
     "request_budget.py",
     "study_budget.py",
+    "study_evidence.py",
     "study_manifest.py",
     "usage_reconciliation.py",
 )
@@ -167,21 +180,7 @@ def build_manifest(settings, sources):
         "version": 1,
         "purpose": "provider_study_preflight",
         "settings": {**settings, "custody": dict(settings["custody"])},
-        "design": {
-            key: design[key]
-            for key in (
-                "models",
-                "conditions",
-                "variants",
-                "held_out_family_count",
-                "repeats",
-                "main_calls",
-                "calibration",
-                "calls_before_retry_reserve",
-                "public_design_sha256",
-                "planning_scope_sha256",
-            )
-        },
+        "design": {key: design[key] for key in DESIGN_FIELDS},
         "evaluator_protocol_sha256": protocol_hash(),
         "companion_source_sha256": digest(
             {
@@ -220,14 +219,18 @@ def verify_manifest(manifest, settings, sources):
     return expected["manifest_sha256"]
 
 
+def check_manifest_digest(manifest):
+    content = {
+        key: value for key, value in manifest.items() if key != "manifest_sha256"
+    }
+    if digest(content) != manifest["manifest_sha256"]:
+        raise ValueError("Study manifest digest differs from its declared content")
+
+
 def check_separation(openai, anthropic):
     inputs = {"openai": openai, "anthropic": anthropic}
     for profile, manifest in inputs.items():
-        content = {
-            key: value for key, value in manifest.items() if key != "manifest_sha256"
-        }
-        if digest(content) != manifest["manifest_sha256"]:
-            raise ValueError("Study manifest digest differs from its declared content")
+        check_manifest_digest(manifest)
         check_settings(manifest["settings"])
         if (
             manifest["purpose"] != "provider_study_preflight"

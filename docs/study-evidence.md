@@ -1,0 +1,19 @@
+# Verify study report links
+
+After a frozen study, record the exact file SHA-256 of each completed report in the private study record. Use those recorded digests to verify that the reports refer to the same study, planned requests, and saved captures.
+
+```bash
+python -m experiments.study_evidence \
+  --manifest private/study-manifest.json MANIFEST_SHA256 \
+  --acquisition private/study-acquisition-audit.json ACQUISITION_SHA256 \
+  --score private/study-score.json SCORE_SHA256 \
+  --failures private/paired-failures.json FAILURES_SHA256 \
+  --budget private/request-budget-audit.json BUDGET_SHA256 \
+  --out private/study-evidence-receipt.json
+```
+
+The verifier checks each file against its separately recorded digest. Acquisition, scoring and failure reports must share the same manifest and the same plan and transcript digests for every model and condition. The reports must agree on scheduled and failed attempts. The budget report must point to the same schedule and request file and use the manifest's calibration scope.
+
+For a declared provider export, add `--usage private/frozen-usage.json USAGE_SHA256` to check the [usage reconciliation](accounting.md) against the exact score file, provider, funded program and expected arm counts. The receipt preserves partial coverage and carries no expense amounts. A run with synthetic fixtures uses the prospective budget check by itself.
+
+The receipt records report digests, planned slots and the reported budget or coverage status. It reads only the manifest and supplied report files. Keep the original observations, references, captures and ledger under their existing custody controls. Separate verification is required for source authenticity, billing, human review and execution authorization. A consistent receipt can still report incomplete receipt coverage or a budget estimate above the supplied amount.

@@ -1,0 +1,230 @@
+import unittest
+from copy import deepcopy
+from hashlib import sha256
+from itertools import product
+from unittest.mock import patch
+
+from aegvanta_bench.dataset import canonical, digest
+from experiments.frozen_acquisition import METHOD
+from experiments.frozen_study import INTERVAL
+from experiments.frozen_usage import collect_costs
+from experiments.request_budget import STATUSES
+from experiments.study_evidence import verify_reports
+from experiments.study_manifest import build_manifest
+from test_study_manifest import calibration_sources, settings_for
+from test_study_output_caps import fixture_caps
+from test_usage_reconciliation import PROGRAMS
+
+
+def pin(reports):
+    files = {name: canonical(report) for name, report in reports.items()}
+    return {name: (raw, sha256(raw).hexdigest()) for name, raw in files.items()}
+
+
+def report_fixture(profile, kind="synthetic_fixture"):
+    settings = settings_for(profile, kind)
+    settings.update(
+        version=2, output_token_caps=fixture_caps(profile), calibration_repeats=1
+    )
+    calibration = calibration_sources(settings)
+    manifest = build_manifest(settings, calibration)
+    design = manifest["design"]
+    models, conditions = design["models"], design["conditions"]
+    per_arm = design["main_calls"] // (len(models) * len(conditions))
+    scope = {
+        "version": 1,
+        "provider": profile,
+        "source_kind": kind,
+        "study_manifest_sha256": manifest["manifest_sha256"],
+    }
+    acquisition = {
+        **scope,
+        "method": METHOD,
+        "verified_slots": design["main_calls"],
+        "failed_attempts": len(models),
+        "schedule_sha256": digest("fixture-schedule"),
+        "requests_sha256": digest("fixture-requests"),
+        "journal_sha256": digest("fixture-journal"),
+        "plan_sha256": {},
+        "transcript_sha256": {},
+    }
+    score = {
+        **scope,
+        "interval": INTERVAL,
+        "families_scored": design["held_out_family_count"],
+        "analysis": "synthetic_scoring_rehearsal"
+        if kind == "synthetic_fixture"
+        else "declared_held_out_captures",
+        "models": {},
+    }
+    failures = {
+        **scope,
+        "interval": INTERVAL,
+        "family_count": design["held_out_family_count"],
+        "analysis": "exploratory_paired_acquisition_failures",
+        "distinct_saved_response_body_count": design["main_calls"] - len(models),
+        "models": {},
+    }
+    groups = {
+        ("pilot/calibration", plan["model"], plan["condition"]): transcript
+        for plan, transcript, _ in calibration
+    }
+    for model, condition in product(models, conditions):
+        failed = int(condition == "standard")
+        links = {
+            "plan_sha256": digest("fixture-plan", profile, model, condition),
+            "transcript_sha256": digest(
+                "fixture-transcript", profile, model, condition
+            ),
+        }
+        for name, checksum in links.items():
+            acquisition[name].setdefault(model, {})[condition] = checksum
+        score["models"].setdefault(model, {"arms": {}})["arms"][condition] = {
+            **links,
+            "failed_attempts": failed,
+            "metrics": {"cases": per_arm},
+        }
+        failures["models"].setdefault(model, {"arms": {}})["arms"][condition] = {
+            **links,
+            "model": model,
+            "condition": condition,
+            "provider": profile,
+            "capture_sha256": digest("fixture-capture", model, condition),
+            "source_kind": kind,
+            "failed_attempts": failed,
+            "scheduled_slots": per_arm,
+            "failed_attempts_by_reason": {"missing_saved_response": 1}
+            if failed
+            else {},
+            "request_caps_by_attempt": [
+                {
+                    "output_token_cap": settings["output_token_caps"][model],
+                    "attempts": per_arm,
+                }
+            ],
+        }
+        groups["study", model, condition] = {
+            "records": [
+                {
+                    "status": "failed" if i < failed else "response",
+                    "provider_request_id": f"fictional-main-{model}-{condition}-{i}",
+                }
+                for i in range(per_arm)
+            ]
+        }
+    budget = {
+        "version": 1,
+        "profile": profile,
+        "source_kind": kind,
+        "schedule_sha256": acquisition["schedule_sha256"],
+        "requests_sha256": acquisition["requests_sha256"],
+        "planning_scope_sha256": design["planning_scope_sha256"],
+        "budget_assumptions_sha256": digest("fixture-assumptions"),
+        "estimate_within_supplied_budget": True,
+        "main_output_limits_verified": True,
+        "main_output_limit_counts_by_model": {
+            model: {
+                status: per_arm * len(conditions)
+                if status == "within_assumption"
+                else 0
+                for status in STATUSES
+            }
+            for model in models
+        },
+        "execution_authorized": False,
+    }
+    reports = dict(
+        manifest=manifest,
+        acquisition=acquisition,
+        score=score,
+        failures=failures,
+        budget=budget,
+    )
+    if kind == "provider_export":
+        program = PROGRAMS[profile]
+        reports["usage"] = {
+            "version": 1,
+            "analysis": "frozen_study_usage_reconciliation",
+            "study_manifest_sha256": manifest["manifest_sha256"],
+            "provider": profile,
+            "score_file_sha256": sha256(canonical(score)).hexdigest(),
+            "expected_program": program,
+            **collect_costs(groups, {}, profile, program),
+        }
+    return reports
+
+
+class StudyEvidenceTests(unittest.TestCase):
+    def test_synthetic_report_sets_keep_provider_and_budget_scope_separate(self):
+        for profile, expected in (("openai", 3240), ("anthropic", 4320)):
+            with self.subTest(profile=profile):
+                inputs = report_fixture(profile)
+                with (
+                    patch(
+                        "socket.socket", side_effect=AssertionError("Network accessed")
+                    ),
+                    patch(
+                        "sqlite3.connect", side_effect=AssertionError("Ledger opened")
+                    ),
+                ):
+                    result = verify_reports(pin(inputs))
+                self.assertEqual(result["provider"], profile)
+                self.assertEqual(result["scheduled_main_slots"], expected)
+                self.assertEqual(result["held_out_cases_loaded"], 0)
+                self.assertIsNone(result["declared_usage_coverage"])
+                self.assertFalse(result["execution_authorized"])
+
+    def test_separately_pinned_cross_study_reports_are_rejected(self):
+        reports = report_fixture("openai")
+        model = next(iter(reports["score"]["models"]))
+        for role, action, error in (
+            (
+                "score",
+                lambda doc: doc.update(study_manifest_sha256=digest("wrong-study")),
+                "score disagrees on study_manifest_sha256",
+            ),
+            (
+                "failures",
+                lambda doc: doc["models"][model]["arms"]["standard"].update(
+                    transcript_sha256=digest("unrelated-capture")
+                ),
+                "failure arm disagrees on transcript",
+            ),
+            (
+                "budget",
+                lambda doc: doc.update(schedule_sha256=digest("unrelated-schedule")),
+                "budget disagrees on schedule_sha256",
+            ),
+        ):
+            with self.subTest(role=role), self.assertRaisesRegex(ValueError, error):
+                changed = deepcopy(reports)
+                action(changed[role])
+                verify_reports(pin(changed))
+        files = pin(reports)
+        raw, checksum = files["acquisition"]
+        files["acquisition"] = raw + b" ", checksum
+        with self.assertRaisesRegex(ValueError, "acquisition file differs"):
+            verify_reports(files)
+
+    def test_usage_must_preserve_provider_score_and_partial_coverage(self):
+        reports = report_fixture("anthropic", "provider_export")
+        result = verify_reports(pin(reports))
+        self.assertEqual(
+            result["declared_usage_coverage"],
+            {
+                "expected_program": PROGRAMS["anthropic"],
+                "matched_slots": 0,
+                "all_planned_slots_matched": False,
+            },
+        )
+        self.assertFalse(result["billing_verified"])
+        changed = deepcopy(reports)
+        changed["usage"]["score_file_sha256"] = digest("unrelated-score-file")
+        with self.assertRaisesRegex(ValueError, "usage disagrees on score_file_sha256"):
+            verify_reports(pin(changed))
+        changed = deepcopy(reports)
+        changed["usage"]["expected_program"] = PROGRAMS["openai"]
+        with self.assertRaisesRegex(
+            ValueError, "matching provider export and funding program"
+        ):
+            verify_reports(pin(changed))
