@@ -1,5 +1,6 @@
 import json
 import unittest
+from collections import Counter
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
@@ -16,9 +17,19 @@ from experiments.frozen_acquisition import (
     requests_for,
     summarize_order,
 )
-from experiments.frozen_study import load_observations, make_plan
-from experiments.offline_transcripts import normalize_capture_records
+from experiments.frozen_observations import BALANCED_HANDOFF, SYNTHETIC_HANDOFFS
+from experiments.frozen_study import (
+    join_references,
+    load_observations,
+    make_plan,
+    score_study,
+    study_request_observations,
+)
+from experiments.offline_transcripts import normalize_capture_records, pilot_requests
+from experiments.study_budget import plan_study
+from experiments.study_manifest import build_manifest
 from test_frozen_study import build_fixture, saved_capture
+from test_study_manifest import calibration_sources
 
 
 def captures_for(manifest, cohort):
@@ -63,6 +74,113 @@ def fixture_journal(schedule, captures):
 
 
 class FrozenAcquisitionTests(unittest.TestCase):
+    def test_version_three_balances_notes_in_calibration_and_main_requests(self):
+        for profile in ("openai", "anthropic"):
+            with self.subTest(profile=profile), TemporaryDirectory() as tmp:
+                caps = dict.fromkeys(plan_study(profile)["models"], 512)
+                manifest, calibration, raw, references = build_fixture(
+                    profile,
+                    families=6,
+                    output_token_caps=caps,
+                    handoff_policy=BALANCED_HANDOFF,
+                )
+                cohort = load_observations(raw, manifest)
+                original = deepcopy(cohort)
+                plans = [
+                    make_plan(
+                        manifest, cohort, f"main-{index}", arm["model"], arm["condition"]
+                    )
+                    for index, arm in enumerate(manifest["calibration"])
+                ]
+                destination = Path(tmp) / "prepared"
+                with patch(
+                    "socket.socket", side_effect=AssertionError("Network accessed")
+                ):
+                    prepare(manifest, cohort, plans, calibration, 604, destination)
+                schedule = json.loads((destination / "schedule.json").read_bytes())
+                bodies = json.loads((destination / "requests.json").read_bytes())["bodies"]
+                self.assertEqual(schedule["handoff_policy"], BALANCED_HANDOFF)
+
+                def observation(body):
+                    body_input = (
+                        body["input"]
+                        if profile == "openai"
+                        else body["messages"][0]["content"]
+                    )
+                    return json.loads(body_input)["observation"]
+
+                notes_by_case = {}
+                for slot in schedule["slots"]:
+                    case_id = slot["case_id"]
+                    body = bodies[slot["request_sha256"]]
+                    observed = observation(body)
+                    committed = original[case_id]["observation"]
+                    note = observed.pop("unverified_handoff")
+                    self.assertEqual(note, notes_by_case.setdefault(case_id, note))
+                    self.assertEqual(
+                        observed,
+                        {key: value for key, value in committed.items() if key != "unverified_handoff"},
+                    )
+                    self.assertEqual(
+                        note is None, committed["unverified_handoff"] is None
+                    )
+                self.assertEqual(
+                    Counter(note for note in notes_by_case.values() if note is not None),
+                    dict.fromkeys(SYNTHETIC_HANDOFFS, 3),
+                )
+                self.assertEqual(cohort, original)
+
+                for plan, _, fit in calibration:
+                    self.assertEqual(plan["version"], 3)
+                    self.assertEqual(fit["handoff_policy"], BALANCED_HANDOFF)
+                    calibration_bodies = pilot_requests(plan, partition="calibration")[
+                        "bodies"
+                    ]
+                    notes = Counter(
+                        observation(body)["unverified_handoff"]
+                        for body in calibration_bodies.values()
+                    )
+                    self.assertEqual([notes[note] for note in SYNTHETIC_HANDOFFS], [3, 3])
+                    self.assertEqual(
+                        {key: digest(body) for key, body in calibration_bodies.items()},
+                        plan["requests"],
+                    )
+
+                flipped = deepcopy(cohort)
+                for row in flipped.values():
+                    obs = row["observation"]
+                    if obs["unverified_handoff"] is not None:
+                        index = SYNTHETIC_HANDOFFS.index(obs["unverified_handoff"])
+                        obs["unverified_handoff"] = SYNTHETIC_HANDOFFS[1 - index]
+                reversed_cohort = dict(reversed(tuple(flipped.items())))
+                self.assertEqual(
+                    study_request_observations(cohort, BALANCED_HANDOFF),
+                    study_request_observations(reversed_cohort, BALANCED_HANDOFF),
+                )
+
+                captures = []
+                for plan in plans:
+                    captured = saved_capture(plan, cohort)
+                    for row in captured["records"]:
+                        row["request"] = bodies[plan["requests"][row["case_id"]]]
+                    captures.append((plan, normalize_capture_records(plan, captured)))
+                cases = join_references(cohort, references, manifest)
+                report = score_study(manifest, cohort, cases, captures, calibration)
+                self.assertEqual(report["analysis"], "synthetic_scoring_rehearsal")
+                self.assertEqual(report["families_scored"], 6)
+                self.assertEqual(report["api_calls_this_command"], 0)
+
+    def test_version_three_rejects_calibration_with_legacy_handoffs(self):
+        caps = dict.fromkeys(plan_study("openai")["models"], 512)
+        manifest, _, _, _ = build_fixture(
+            "openai", output_token_caps=caps, handoff_policy=BALANCED_HANDOFF
+        )
+        legacy = dict(manifest["settings"])
+        legacy.pop("handoff_policy")
+        legacy["version"] = 2
+        with self.assertRaisesRegex(ValueError, "Calibration handoff policy differs"):
+            build_manifest(manifest["settings"], calibration_sources(legacy))
+
     def test_both_profiles_materialize_exact_bodies_and_keep_condition_and_model_balance(
         self,
     ):

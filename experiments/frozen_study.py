@@ -21,7 +21,11 @@ from experiments.calibration_family_risk import (
 )
 from experiments.calibration_sensitivity import decisions, summarize_selection
 from experiments.frozen_families import validate_families
-from experiments.frozen_observations import matches, validate_observation
+from experiments.frozen_observations import (
+    matches,
+    request_observations,
+    validate_observation,
+)
 from experiments.offline_transcripts import (
     audit_capture_failures,
     decode_json,
@@ -171,6 +175,16 @@ def join_references(cohort, raw, manifest):
     return [cases[key] for key in sorted(cases)]
 
 
+def study_request_observations(cohort, handoff_policy):
+    return request_observations(
+        (
+            (case_id, row["family"], row["observation"])
+            for case_id, row in cohort.items()
+        ),
+        handoff_policy,
+    )
+
+
 def make_plan(manifest, cohort, capture_id, model, condition):
     design = manifest["design"]
     if model not in design["models"] or condition not in design["conditions"]:
@@ -180,6 +194,7 @@ def make_plan(manifest, cohort, capture_id, model, condition):
     settings = manifest["settings"]
     provider = settings["profile"]
     cap = settings.get("output_token_caps", {}).get(model)
+    observations = study_request_observations(cohort, settings.get("handoff_policy"))
     return {
         "version": 1,
         "study_manifest_sha256": manifest["manifest_sha256"],
@@ -193,9 +208,9 @@ def make_plan(manifest, cohort, capture_id, model, condition):
         "prompt_sha256": manifest["prompts_sha256"][condition],
         "requests": {
             case_id: digest(
-                request_body(provider, model, row["observation"], condition, cap)
+                request_body(provider, model, observation, condition, cap)
             )
-            for case_id, row in cohort.items()
+            for case_id, observation in observations.items()
         },
     }
 

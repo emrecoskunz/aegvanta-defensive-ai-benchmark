@@ -53,9 +53,14 @@ def calibration_sources(settings):
             settings["calibration_repeats"],
         )
         cap = settings.get("output_token_caps", {}).get(model)
-        plan = make_plan(kind, *args, partition="calibration", output_token_cap=cap)
+        handoff_policy = settings.get("handoff_policy")
+        plan = make_plan(
+            kind, *args, partition="calibration", output_token_cap=cap,
+            handoff_policy=handoff_policy,
+        )
         fixture = make_plan(
-            "synthetic_fixture", *args, partition="calibration", output_token_cap=cap
+            "synthetic_fixture", *args, partition="calibration", output_token_cap=cap,
+            handoff_policy=handoff_policy,
         )
         transcript = fixture_transcript(fixture, partition="calibration")
         transcript["plan_sha256"] = digest(plan)

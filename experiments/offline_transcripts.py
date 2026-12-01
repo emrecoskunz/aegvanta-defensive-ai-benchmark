@@ -14,6 +14,7 @@ from aegvanta_bench.metrics import summarize
 from aegvanta_bench.providers import PROMPTS, AnthropicAdapter, Mock, OpenAIAdapter
 from aegvanta_bench.run import protocol_hash
 from aegvanta_bench.trials import cluster_intervals
+from experiments.frozen_observations import BALANCED_HANDOFF, request_observations
 from experiments.provider_capture import decode_body, failure_reason, identifier
 
 ADAPTERS = {"anthropic": AnthropicAdapter, "openai": OpenAIAdapter}
@@ -100,6 +101,12 @@ def request_body(provider, model, observation, condition, output_token_cap=None)
     return body
 
 
+def pilot_request_observations(cases, handoff_policy):
+    return request_observations(
+        ((case.case_id, case.family, case.observation) for case in cases), handoff_policy
+    )
+
+
 def make_plan(
     source_kind,
     capture_id,
@@ -110,6 +117,7 @@ def make_plan(
     *,
     partition="development",
     output_token_cap=None,
+    handoff_policy=None,
 ):
     if partition not in PARTITION_DIGESTS:
         raise ValueError("Capture plans require a public pilot partition")
@@ -128,9 +136,13 @@ def make_plan(
             raise ValueError("Invalid capture ID or model")
     cases = pilot_cases(partition)
     cap = {} if output_token_cap is None else {"output_token_cap": output_token_cap}
+    if handoff_policy is not None and not cap:
+        raise ValueError("A handoff policy requires an explicit output token cap")
+    observations = pilot_request_observations(cases, handoff_policy)
     return {
-        "version": 2 if cap else 1,
+        "version": 3 if handoff_policy is not None else (2 if cap else 1),
         **cap,
+        **({"handoff_policy": handoff_policy} if handoff_policy is not None else {}),
         "partition": f"pilot/{partition}",
         "source_kind": source_kind,
         "capture_id": capture_id,
@@ -144,12 +156,12 @@ def make_plan(
         ),
         "prompt_sha256": digest(PROMPTS[condition]),
         "requests": {
-            case.case_id: digest(
+            case_id: digest(
                 request_body(
-                    provider, model, case.observation, condition, output_token_cap
+                    provider, model, observation, condition, output_token_cap
                 )
             )
-            for case in cases
+            for case_id, observation in observations.items()
         },
     }
 
@@ -158,8 +170,10 @@ def verify_plan(plan, *, partition="development"):
     if partition not in PARTITION_DIGESTS:
         raise ValueError("Capture plans require a public pilot partition")
     fields = PLAN_FIELDS | {PARTITION_DIGESTS[partition]}
-    if isinstance(plan, dict) and plan.get("version") == 2:
+    if isinstance(plan, dict) and plan.get("version") in (2, 3):
         fields.add("output_token_cap")
+    if isinstance(plan, dict) and plan.get("version") == 3:
+        fields.add("handoff_policy")
     object_with_fields(plan, fields, "plan")
     expected = make_plan(
         *(
@@ -175,6 +189,7 @@ def verify_plan(plan, *, partition="development"):
         ),
         partition=partition,
         output_token_cap=plan.get("output_token_cap"),
+        handoff_policy=plan.get("handoff_policy"),
     )
     if digest(expected) != digest(plan):
         raise ValueError(
@@ -192,22 +207,27 @@ def check_plan_pair(standard, grounded):
             raise ValueError(f"Comparison plans disagree on {key}")
     if standard.get("output_token_cap") != grounded.get("output_token_cap"):
         raise ValueError("Comparison plans disagree on output_token_cap")
+    if standard.get("handoff_policy") != grounded.get("handoff_policy"):
+        raise ValueError("Comparison plans disagree on handoff_policy")
 
 
 def pilot_requests(plan, *, partition="development"):
     verify_plan(plan, partition=partition)
+    observations = pilot_request_observations(
+        pilot_cases(partition), plan.get("handoff_policy")
+    )
     return {
         "version": 1,
         "plan_sha256": digest(plan),
         "bodies": {
-            case.case_id: request_body(
+            case_id: request_body(
                 plan["provider"],
                 plan["model"],
-                case.observation,
+                observation,
                 plan["condition"],
                 plan.get("output_token_cap"),
             )
-            for case in pilot_cases(partition)
+            for case_id, observation in observations.items()
         },
     }
 
@@ -229,17 +249,20 @@ def fixture_transcript(plan, *, partition="development"):
     if plan["source_kind"] != "synthetic_fixture":
         raise ValueError("Fixture generation requires a synthetic plan")
     provider = Mock()
+    observations = pilot_request_observations(
+        pilot_cases(partition), plan.get("handoff_policy")
+    )
     records = [
         {
             "trial": trial,
-            "case_id": case.case_id,
-            "request_sha256": plan["requests"][case.case_id],
+            "case_id": case_id,
+            "request_sha256": plan["requests"][case_id],
             "status": "response",
-            "output": provider.predict(case.observation, plan["condition"]),
+            "output": provider.predict(observation, plan["condition"]),
             "provider_request_id": None,
         }
         for trial in range(1, plan["repeats"] + 1)
-        for case in pilot_cases(partition)
+        for case_id, observation in observations.items()
     ]
     return {"version": 1, "plan_sha256": digest(plan), "records": records}
 
@@ -482,6 +505,7 @@ def main():
     plan.add_argument("--condition", required=True, choices=PROMPTS)
     plan.add_argument("--repeats", default=1, type=int)
     plan.add_argument("--output-token-cap", type=int)
+    plan.add_argument("--handoff-policy", choices=(BALANCED_HANDOFF,))
     requests = sub.add_parser("requests")
     fixture = sub.add_parser("fixture")
     normalize = sub.add_parser("normalize")
@@ -513,6 +537,7 @@ def main():
                 args.repeats,
                 partition=args.partition,
                 output_token_cap=args.output_token_cap,
+                handoff_policy=args.handoff_policy,
             )
         elif args.command == "requests":
             result = pilot_requests(read_json(args.plan), partition=args.partition)

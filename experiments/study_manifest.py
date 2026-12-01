@@ -13,6 +13,7 @@ from aegvanta_bench.dataset import CONFIG, canonical, digest, pilot_cases
 from aegvanta_bench.providers import PROMPTS
 from aegvanta_bench.run import protocol_hash
 from experiments.capture_calibration import fit_capture
+from experiments.frozen_observations import BALANCED_HANDOFF
 from experiments.offline_transcripts import (
     SOURCE_KINDS,
     object_with_fields,
@@ -84,10 +85,16 @@ def check_settings(settings):
     if not isinstance(settings, dict):
         raise ValueError("Invalid study settings fields")
     version = settings.get("version")
-    if type(version) is not int or version not in (1, 2):
+    if type(version) is not int or version not in (1, 2, 3):
         raise ValueError("Unsupported study settings version")
-    fields = SETTINGS_FIELDS | ({"output_token_caps"} if version == 2 else set())
+    fields = set(SETTINGS_FIELDS)
+    if version >= 2:
+        fields.add("output_token_caps")
+    if version == 3:
+        fields.add("handoff_policy")
     object_with_fields(settings, fields, "study settings")
+    if version == 3 and settings["handoff_policy"] != BALANCED_HANDOFF:
+        raise ValueError("Unsupported study handoff policy")
     if settings["profile"] not in CONFIG["experiments"]:
         raise ValueError("Unknown study profile")
     if settings["source_kind"] not in SOURCE_KINDS:
@@ -107,7 +114,7 @@ def check_settings(settings):
             raise ValueError("Declared commitments must be lowercase SHA-256 digests")
     if custody["observations_sha256"] == custody["references_sha256"]:
         raise ValueError("Observation and reference commitments must be distinct")
-    if version == 2:
+    if version >= 2:
         provider = settings["profile"]
         caps = settings["output_token_caps"]
         models = plan_study(provider)["models"]
@@ -139,6 +146,8 @@ def calibration_index(settings, design, sources):
             )
         if plan.get("output_token_cap") != caps.get(fit["model"]):
             raise ValueError("Calibration output token cap differs from the study")
+        if plan.get("handoff_policy") != settings.get("handoff_policy"):
+            raise ValueError("Calibration handoff policy differs from the study")
         if digest(fit) != digest(supplied_fit):
             raise ValueError(
                 "Fit receipt differs from its validated calibration artifacts"

@@ -40,11 +40,14 @@ def declared_fixture_families(profile, count):
 
 
 def build_fixture(
-    profile, kind="synthetic_fixture", families=2, *, output_token_caps=None
+    profile, kind="synthetic_fixture", families=2, *, output_token_caps=None,
+    handoff_policy=None,
 ):
     settings = settings_for(profile, kind)
     if output_token_caps is not None:
         settings.update(version=2, output_token_caps=output_token_caps)
+    if handoff_policy is not None:
+        settings.update(version=3, handoff_policy=handoff_policy)
     observations, references = fixture_artifacts(profile, families)
     settings["custody"]["observations_sha256"] = sha256(observations).hexdigest()
     settings["custody"]["references_sha256"] = sha256(references).hexdigest()

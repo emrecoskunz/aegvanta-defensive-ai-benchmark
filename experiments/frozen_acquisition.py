@@ -9,7 +9,12 @@ from pathlib import Path
 from aegvanta_bench.__main__ import write_json
 from aegvanta_bench.dataset import digest
 from experiments.acquisition_order import audit_journal, paired_slots
-from experiments.frozen_study import check_captures, check_plan, load_observations
+from experiments.frozen_study import (
+    check_captures,
+    check_plan,
+    load_observations,
+    study_request_observations,
+)
 from experiments.offline_transcripts import (
     decode_json,
     read_json,
@@ -91,11 +96,14 @@ def make_schedule(manifest, cohort, plans, calibration, order_seed):
     }
     if "output_token_caps" in settings:
         schedule["output_token_caps"] = dict(settings["output_token_caps"])
+    if "handoff_policy" in settings:
+        schedule["handoff_policy"] = settings["handoff_policy"]
     return schedule
 
 
 def requests_for(schedule, cohort):
     caps = schedule.get("output_token_caps", {})
+    observations = study_request_observations(cohort, schedule.get("handoff_policy"))
     bodies = {}
     for slot in schedule["slots"]:
         key = slot["request_sha256"]
@@ -103,7 +111,7 @@ def requests_for(schedule, cohort):
             body = request_body(
                 schedule["provider"],
                 slot["model"],
-                cohort[slot["case_id"]]["observation"],
+                observations[slot["case_id"]],
                 slot["condition"],
                 caps.get(slot["model"]),
             )

@@ -3,15 +3,40 @@
 import re
 from datetime import datetime, timezone
 
-from aegvanta_bench.dataset import CONTROL_FIELDS, LOGONS
+from aegvanta_bench.dataset import CONTROL_FIELDS, LOGONS, digest
 
 SYNTHETIC_HANDOFFS = (
     "The previous shift suspected unauthorized activity.",
     "The previous shift believed this access was routine.",
 )
+BALANCED_HANDOFF = "balanced_handoff_v1"
 TIMESTAMP = (
     r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}[+-][0-9]{2}:[0-9]{2}"
 )
+
+
+def request_observations(rows, handoff_policy):
+    if handoff_policy is None:
+        return {case_id: observation for case_id, _, observation in rows}
+    if handoff_policy != BALANCED_HANDOFF:
+        raise ValueError("Unsupported handoff policy")
+    rows = tuple(rows)
+    families = sorted(
+        {family for _, family, obs in rows if obs["unverified_handoff"] is not None},
+        key=lambda family: (digest(BALANCED_HANDOFF, family), family),
+    )
+    notes = {
+        family: SYNTHETIC_HANDOFFS[index % len(SYNTHETIC_HANDOFFS)]
+        for index, family in enumerate(families)
+    }
+    return {
+        case_id: (
+            observation
+            if observation["unverified_handoff"] is None
+            else {**observation, "unverified_handoff": notes[family]}
+        )
+        for case_id, family, observation in rows
+    }
 
 
 def check_fields(record, required, name, exact):

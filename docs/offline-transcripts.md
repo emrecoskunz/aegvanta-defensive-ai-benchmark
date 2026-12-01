@@ -14,6 +14,8 @@ python -m experiments.offline_transcripts score --plan runs/replay-plan.json --t
 
 The plan binds the chosen provider, model, prompt text, repeat count, benchmark protocol and development observations. It also lists a digest of the exact adapter-built request for each case. IDs have no provider significance in a synthetic fixture. The fixture uses the benchmark's deliberately faulty offline Mock and its output is explicitly marked synthetic.
 
+Add `--handoff-policy balanced_handoff_v1 --output-token-cap CAP` to generate a version 3 plan for either public pilot partition. Use the same policy for paired conditions and calibration transfer. The plan keeps the original partition commitment and binds the adjusted request bodies. See [the study settings](study-manifest.md#study-settings) for the matching manifest fields.
+
 ## Import an existing provider export
 
 Use a `provider_export` plan with a unique capture ID, the provider and exact returned model identifier, condition and repeat count. Keep the original provider exports and acquisition records privately so an auditor can trace imported fields. The normalizer supports saved nonstreaming OpenAI Responses and Claude Messages bodies. [OpenAI response object](https://developers.openai.com/api/reference/resources/responses/methods/retrieve) · [Claude message object](https://platform.claude.com/docs/en/api/messages/create)

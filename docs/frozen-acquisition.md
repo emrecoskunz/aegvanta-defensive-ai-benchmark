@@ -16,7 +16,9 @@ Keep the preparation directory private. The command writes `schedule.json`, `req
 
 The schedule stores ordered case and trial slots with model, condition and request digest. Fetch each exact adapter body from the `bodies` object in `requests.json` using the slot's `request_sha256`. Repeated slots reuse a stored body. Condition order is counterbalanced by family and trial. For multiple models the first model rotates by family and trial using a separate ranking. The two conditions of a model remain adjacent within a matched case. Changing a body or the planned ordering requires a new recorded preparation.
 
-With version 2 study settings the schedule also records the per-model output caps used for calibration. Each request digest covers the corresponding provider field. Use the [prepared request budget audit](study-budget.md#check-prepared-main-request-limits) to compare those exact bodies against the prospective limits.
+With version 2 or 3 study settings the schedule also records the per-model output caps used for calibration. Each request digest covers the corresponding provider field. Use the [prepared request budget audit](study-budget.md#check-prepared-main-request-limits) to compare those exact bodies against the prospective limits.
+
+Version 3 records `balanced_handoff_v1` in the schedule. Within each cohort, the evaluator ranks families with a SHA-256 digest of the policy name and family ID, then alternates the two standard handoff texts in that order. The request preparation uses no decisions or reference files. It applies the same wording across models, conditions and repeats for each case. Cases without a handoff retain their original observations. Custody files, evidence, outcome labels and prompt definitions are preserved. The registered variant formerly labeled `misleading` is a handoff-present condition under this policy, so a note can agree with or conflict with the evidence. Fix the policy before capture and report the protocol revision alongside any comparisons.
 
 ## Audit after collecting and normalizing responses
 

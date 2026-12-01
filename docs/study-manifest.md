@@ -4,10 +4,11 @@ Build a separate manifest for each registered provider profile before final coll
 
 ## Study settings
 
-Supply one version 2 JSON object with the following fields when binding a study to explicit output limits. Use private settings and artifacts for a real study.
+For prospective studies, use version 3 settings with explicit output limits and the balanced handoff policy. Version 2 also binds output limits and retains the original handoff wording. Use private settings and artifacts for a real study.
 
 | Field | Value |
 | --- | --- |
+| `version` | `3` for the balanced handoff policy, `2` for the original handoffs with output limits |
 | `study_id` | Stable identifier for this study record |
 | `profile` | `openai` or `anthropic` |
 | `source_kind` | `synthetic_fixture` for a rehearsal or `provider_export` for declared saved provider artifacts |
@@ -15,6 +16,7 @@ Supply one version 2 JSON object with the following fields when binding a study 
 | `evaluator_revision` | The full Git commit of the source checkout used for the preflight |
 | `calibration_repeats` | Positive repeat count per model and condition, matching each capture plan |
 | `output_token_caps` | One output token limit per exact registered model ID, shared by both prompt conditions and both phases |
+| `handoff_policy` | Required in version 3. Set to `balanced_handoff_v1` |
 | `semantic_review_plan_sha256` | SHA-256 of the exact bytes of the privately retained review plan |
 | `custody` | Object with the four lowercase SHA-256 digests described below |
 
@@ -22,7 +24,7 @@ The custody record contains `custodian_record_sha256` for the exact bytes of the
 
 The [custodian exporter](custodian-export.md) writes a commitments object with these exact keys.
 
-Set each cap before collecting the matching public pilot calibration. The cap must match the version 2 calibration plan and its fit receipt. Main study request digests are rebuilt with the same cap from the verified manifest. Retain version 1 settings for replay of legacy captures at their recorded revisions.
+Set each cap and handoff policy before collecting the matching public pilot calibration. For version 3, generate each public calibration plan with `--handoff-policy balanced_handoff_v1 --output-token-cap CAP`. The manifest checks both values against the calibration plans and replays the fit receipts. Each main request is rebuilt with those settings. Replay earlier settings at the evaluator revision recorded with their captures.
 
 ## Build and verify
 
