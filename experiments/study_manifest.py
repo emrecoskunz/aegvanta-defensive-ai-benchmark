@@ -39,6 +39,7 @@ COMPANION_SOURCES = (
     "calibration_sensitivity.py",
     "capture_calibration.py",
     "claim_review.py",
+    "custodian_export.py",
     "frozen_claim_review.py",
     "frozen_study.py",
     "frozen_usage.py",

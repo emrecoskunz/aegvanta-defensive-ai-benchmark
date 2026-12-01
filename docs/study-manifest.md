@@ -19,6 +19,8 @@ Supply one version 1 JSON object with the following fields. Use private settings
 
 The custody record contains `custodian_record_sha256` for the exact bytes of the custodian's dated record, `observations_sha256` for the exact bytes of the private observations artifact, and `references_sha256` for the exact bytes of the separate private reference artifact. `seed_commitment_sha256` uses the benchmark's `digest(seed.hex())` convention with raw seed bytes. Have the custodian supply these commitments separately for each provider. Keep originals, keys, and their access records under private custody.
 
+The [custodian exporter](custodian-export.md) writes a commitments object with these exact keys.
+
 ## Build and verify
 
 The current OpenAI profile needs the two condition captures for its registered model. Anthropic needs both condition captures for each of its two registered models. Provide one `--calibration` triplet per arm, including its plan, normalized transcript and fit receipt. The order of the triplets does not affect the manifest.

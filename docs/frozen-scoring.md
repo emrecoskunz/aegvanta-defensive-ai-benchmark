@@ -4,6 +4,8 @@ The designated evaluator can score saved captures in a private workspace after t
 
 ## Prepare the evaluator artifacts
 
+Use the [private custodian exporter](custodian-export.md) to write and verify the separate files. Its rehearsal uses public templates and accepts no seed file.
+
 The custodian records SHA-256 over the exact bytes of two version 1 UTF-8 JSON documents. Both use the keys `version`, `profile` and `cases` at the top level. Their case arrays have different fields.
 
 | Private artifact | Fields in each case |
