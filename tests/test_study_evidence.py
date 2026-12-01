@@ -5,12 +5,22 @@ from itertools import product
 from unittest.mock import patch
 
 from aegvanta_bench.dataset import canonical, digest
+from experiments.calibration_family_risk import (
+    DEFERRED,
+    ESCALATED,
+    FALSE_CLOSURE,
+    paired_family_outcomes,
+)
 from experiments.frozen_acquisition import METHOD
 from experiments.frozen_claim_review import PARTITION
 from experiments.frozen_study import INTERVAL
 from experiments.frozen_usage import collect_costs
 from experiments.request_budget import STATUSES
-from experiments.study_evidence import verify_reports
+from experiments.study_evidence import (
+    PAIRED_FAMILY_OUTCOMES,
+    check_family_intervals,
+    verify_reports,
+)
 from experiments.study_manifest import build_manifest
 from test_study_manifest import calibration_sources, settings_for
 from test_study_output_caps import fixture_caps
@@ -20,6 +30,27 @@ from test_usage_reconciliation import PROGRAMS
 def pin(reports):
     files = {name: canonical(report) for name, report in reports.items()}
     return {name: (raw, sha256(raw).hexdigest()) for name, raw in files.items()}
+
+
+def add_family_comparisons(reports, count):
+    statuses = {str(i): DEFERRED for i in range(count)}
+    for model in reports["score"]["models"].values():
+        model["comparison"] = {
+            PAIRED_FAMILY_OUTCOMES: paired_family_outcomes(statuses, statuses)
+        }
+        for arm in model["arms"].values():
+            arm["selective_policy"] = {
+                "threshold": None,
+                "fit_partition": "pilot/calibration",
+                "exploratory_family_false_closure": {
+                    "escalation_required_families": count,
+                    "confidence_cutoff": None,
+                    "families_with_false_benign_closure": 0,
+                    "families_escalated_without_false_closure": 0,
+                    "families_with_all_required_slots_deferred": count,
+                    "observed_false_closure_rate": 0.0 if count else None,
+                },
+            }
 
 
 def report_fixture(profile, kind="synthetic_fixture", *, review_plan=None):
@@ -215,7 +246,66 @@ class StudyEvidenceTests(unittest.TestCase):
                 self.assertEqual(result["held_out_cases_loaded"], 0)
                 self.assertIsNone(result["declared_usage_coverage"])
                 self.assertNotIn("semantic_review", result)
+                self.assertNotIn("fixed_cutoff_family_outcomes", result)
                 self.assertFalse(result["execution_authorized"])
+
+    def test_paired_outcome_scope_is_checked_with_a_repinned_score(self):
+        reports = report_fixture("anthropic")
+        models = reports["score"]["models"]
+        first = next(iter(models))
+        for families in (0, 1, 3):
+            add_family_comparisons(reports, families)
+            outcome = verify_reports(pin(reports))["fixed_cutoff_family_outcomes"]
+            self.assertEqual(outcome["by_model"], dict.fromkeys(models, families))
+            self.assertTrue(outcome["interval_support_checked"])
+
+        for defect, message in (
+            ("arm_totals", "fixed-cutoff arm totals"),
+            ("arm_rate", "observed_false_closure_rate"),
+            ("incorrect_cutoff", "fixed-cutoff arm policy"),
+            ("incorrect_delta", "fixed-cutoff rate differences"),
+            ("unsupported_interval", "outside its transition support"),
+            ("partial", "must cover every model"),
+        ):
+            changed = deepcopy(reports)
+            model = changed["score"]["models"][first]
+            pair = model["comparison"][PAIRED_FAMILY_OUTCOMES]
+            policy = model["arms"]["standard"]["selective_policy"]
+            if defect == "arm_totals":
+                table = pair["transitions_standard_to_grounded"]
+                table[DEFERRED][DEFERRED] -= 1
+                table[ESCALATED][DEFERRED] += 1
+            elif defect == "incorrect_cutoff":
+                policy["threshold"] = 0.95
+            elif defect == "arm_rate":
+                policy["exploratory_family_false_closure"][
+                    "observed_false_closure_rate"
+                ] = 0.5
+            elif defect == "incorrect_delta":
+                pair["rate_deltas"][DEFERRED] = 0.25
+            elif defect == "unsupported_interval":
+                pair["intervals"]["rate_deltas"][DEFERRED]["interval_95"] = [0, 1]
+            elif defect == "partial":
+                model.pop("comparison")
+            with (
+                self.subTest(defect=defect),
+                self.assertRaisesRegex(ValueError, message),
+            ):
+                verify_reports(pin(changed))
+
+    def test_intervals_with_only_opposite_transitions_exclude_unreachable_differences(
+        self,
+    ):
+        comparison = paired_family_outcomes(
+            {"a": FALSE_CLOSURE, "b": ESCALATED},
+            {"a": ESCALATED, "b": FALSE_CLOSURE},
+        )
+        intervals = comparison["intervals"]
+        table = comparison["transitions_standard_to_grounded"]
+        check_family_intervals(intervals, table, 2)
+        intervals["rate_deltas"][FALSE_CLOSURE]["interval_95"] = [-1.0, 0.5]
+        with self.assertRaisesRegex(ValueError, "outside its transition support"):
+            check_family_intervals(intervals, table, 2)
 
     def test_separately_pinned_cross_study_reports_are_rejected(self):
         reports = report_fixture("openai")

@@ -24,6 +24,19 @@ FALSE_CLOSURE = "false_benign_closure"
 ESCALATED = "escalated_without_false_closure"
 DEFERRED = "all_required_slots_deferred"
 FAMILY_STATUSES = (FALSE_CLOSURE, ESCALATED, DEFERRED)
+FAMILY_COUNT_FIELDS = {
+    FALSE_CLOSURE: "families_with_false_benign_closure",
+    ESCALATED: "families_escalated_without_false_closure",
+    DEFERRED: "families_with_all_required_slots_deferred",
+}
+FAMILY_PAIR_INTERVAL = {
+    "method": "paired_family_block_percentile",
+    "confidence_level": 1 - ALPHA,
+    "simultaneous": False,
+    "iid_sampling_established": False,
+    "draws": DEFAULT_DRAWS,
+    "seed": DEFAULT_SEED,
+}
 
 
 def one_sided_upper(errors, families, alpha):
@@ -71,9 +84,7 @@ def summarize_family_outcomes(statuses, cutoff, *, alpha):
     return {
         "confidence_cutoff": cutoff,
         "escalation_required_families": families,
-        "families_with_false_benign_closure": false_closures,
-        "families_escalated_without_false_closure": counts[ESCALATED],
-        "families_with_all_required_slots_deferred": counts[DEFERRED],
+        **{field: counts[name] for name, field in FAMILY_COUNT_FIELDS.items()},
         "observed_false_closure_rate": rate(false_closures, families),
         "one_sided_simultaneous_upper_bound_if_iid": upper,
         "bound_at_or_below_reference_risk": upper is not None
@@ -110,12 +121,7 @@ def paired_family_outcomes(standard, grounded):
         if blocks
         else dict.fromkeys(FAMILY_STATUSES),
         "intervals": {
-            "method": "paired_family_block_percentile",
-            "confidence_level": 1 - ALPHA,
-            "simultaneous": False,
-            "iid_sampling_established": False,
-            "draws": DEFAULT_DRAWS,
-            "seed": DEFAULT_SEED,
+            **FAMILY_PAIR_INTERVAL,
             "rate_deltas": paired_intervals(blocks)
             if len(blocks) >= 2
             else {

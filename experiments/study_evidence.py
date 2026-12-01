@@ -4,17 +4,27 @@ import argparse
 import re
 from collections import Counter
 from hashlib import sha256
+from math import isclose
 
 from aegvanta_bench.__main__ import write_json
 from aegvanta_bench.annotation import REVIEW_SOURCES
 from aegvanta_bench.dataset import digest
 from aegvanta_bench.evidence import CLAIM_SCHEMA
 from aegvanta_bench.ledger import FUNDING
+from aegvanta_bench.metrics import rate
+from experiments.calibration_family_risk import (
+    DEFERRED,
+    FAMILY_COUNT_FIELDS,
+    FAMILY_PAIR_INTERVAL,
+    FAMILY_STATUSES,
+    FALSE_CLOSURE,
+)
 from experiments.frozen_acquisition import METHOD
 from experiments.frozen_claim_review import PARTITION as REVIEW_PARTITION
 from experiments.frozen_claim_review import validate_review_plan
 from experiments.frozen_study import INTERVAL
 from experiments.offline_transcripts import (
+    PAIRED_CONDITIONS,
     decode_json,
     object_with_fields,
     read_json_bytes,
@@ -30,6 +40,7 @@ from experiments.study_manifest import (
 REQUIRED_REPORTS = ("manifest", "acquisition", "score", "failures", "budget")
 OPTIONAL_REPORTS = ("usage", "review", "review_plan")
 ARM_DIGESTS = ("plan_sha256", "transcript_sha256")
+PAIRED_FAMILY_OUTCOMES = "exploratory_fixed_cutoff_family_outcomes"
 
 
 def expect(document, values, role):
@@ -66,6 +77,142 @@ def read_pinned(documents):
             raise ValueError(f"{role} report must be a JSON object")
         hashes[role] = actual
     return reports, hashes
+
+
+def check_family_intervals(intervals, table, families):
+    role = "fixed-cutoff family intervals"
+    object_with_fields(intervals, set(FAMILY_PAIR_INTERVAL) | {"rate_deltas"}, role)
+    expect(intervals, FAMILY_PAIR_INTERVAL, role)
+    summaries = intervals["rate_deltas"]
+    object_with_fields(summaries, set(FAMILY_STATUSES), role)
+    for status, result in summaries.items():
+        object_with_fields(result, {"defined_draws", "interval_95"}, role)
+        if families < 2:
+            expect(result, {"defined_draws": 0, "interval_95": None}, role)
+            continue
+        expect(result, {"defined_draws": FAMILY_PAIR_INTERVAL["draws"]}, role)
+        differences = {
+            (right == status) - (left == status)
+            for left, row in table.items()
+            for right, count in row.items()
+            if count
+        }
+        lower, upper = min(differences), max(differences)
+        spacing = 2 if differences == {-1, 1} else 1
+        bounds = result["interval_95"]
+        if (
+            not isinstance(bounds, list)
+            or len(bounds) != 2
+            or any(
+                type(value) not in (int, float)
+                or not lower <= value <= upper
+                or not isclose(
+                    value, round(value * families) / families, rel_tol=0, abs_tol=1e-12
+                )
+                or (round(value * families) - lower * families) % spacing != 0
+                for value in bounds
+            )
+            or bounds[0] > bounds[1]
+        ):
+            raise ValueError(
+                "Fixed-cutoff family interval is outside its transition support"
+            )
+
+
+def check_family_comparisons(score, manifest):
+    checked = {}
+    for model, detail in score["models"].items():
+        comparison = detail.get("comparison", {})
+        if PAIRED_FAMILY_OUTCOMES not in comparison:
+            continue
+        pairing = comparison[PAIRED_FAMILY_OUTCOMES]
+        role = "fixed-cutoff family comparison"
+        object_with_fields(
+            pairing,
+            {
+                "escalation_required_families",
+                "delta_direction",
+                "transitions_standard_to_grounded",
+                "rate_deltas",
+                "intervals",
+            },
+            role,
+        )
+        expect(pairing, {"delta_direction": "grounded_minus_standard"}, role)
+        families = pairing["escalation_required_families"]
+        if type(families) is not int or not 0 <= families <= score["families_scored"]:
+            raise ValueError("Invalid fixed-cutoff escalation-required family count")
+        table = pairing["transitions_standard_to_grounded"]
+        object_with_fields(table, set(FAMILY_STATUSES), "fixed-cutoff transition rows")
+        for row in table.values():
+            object_with_fields(
+                row, set(FAMILY_STATUSES), "fixed-cutoff transition columns"
+            )
+        count_outcomes(
+            {
+                (left, right): count
+                for left, row in table.items()
+                for right, count in row.items()
+            },
+            families,
+            "fixed-cutoff family transitions",
+        )
+        standard = {status: sum(table[status].values()) for status in FAMILY_STATUSES}
+        grounded = {
+            status: sum(row[status] for row in table.values())
+            for status in FAMILY_STATUSES
+        }
+        policy_thresholds = {
+            arm["condition"]: arm["threshold"]
+            for arm in manifest["calibration"]
+            if arm["model"] == model
+        }
+        for condition, counts in zip(
+            PAIRED_CONDITIONS, (standard, grounded), strict=True
+        ):
+            policy = detail["arms"][condition].get("selective_policy", {})
+            threshold = policy_thresholds[condition]
+            expect(
+                policy,
+                {"threshold": threshold, "fit_partition": "pilot/calibration"},
+                "fixed-cutoff arm policy",
+            )
+            expect(
+                policy.get("exploratory_family_false_closure", {}),
+                {
+                    "escalation_required_families": families,
+                    "confidence_cutoff": threshold,
+                    "observed_false_closure_rate": rate(
+                        counts[FALSE_CLOSURE], families
+                    ),
+                    **{
+                        field: counts[status]
+                        for status, field in FAMILY_COUNT_FIELDS.items()
+                    },
+                },
+                "fixed-cutoff arm totals",
+            )
+            if threshold is None and counts[DEFERRED] != families:
+                raise ValueError(
+                    "Fixed-cutoff arm without a threshold must defer every family"
+                )
+        expected = {
+            status: rate(grounded[status], families) - rate(standard[status], families)
+            if families
+            else None
+            for status in FAMILY_STATUSES
+        }
+        object_with_fields(pairing["rate_deltas"], set(FAMILY_STATUSES), role)
+        expect(pairing["rate_deltas"], expected, "fixed-cutoff rate differences")
+        check_family_intervals(pairing["intervals"], table, families)
+        checked[model] = families
+    if checked and (
+        checked.keys() != score["models"].keys() or len(set(checked.values())) != 1
+    ):
+        raise ValueError(
+            "Fixed-cutoff comparisons must cover every model and share a family count"
+        )
+    return checked
 
 
 def check_main_arms(score, failures, acquisition, design, caps):
@@ -283,10 +430,9 @@ def check_review(review, manifest, acquisition, design, failed, sampling_plan=No
             )
         claim_families = review["claim_families"]
         minimum_families = 1 if claims else 0
-        if (
-            type(claim_families) is not int
-            or not minimum_families <= claim_families <= min(families, claims)
-        ):
+        if type(
+            claim_families
+        ) is not int or not minimum_families <= claim_families <= min(families, claims):
             raise ValueError(
                 "Review has an inconsistent number of families with claims"
             )
@@ -398,6 +544,7 @@ def verify_reports(documents):
     failed = check_main_arms(
         score, failures, acquisition, design, settings.get("output_token_caps", {})
     )
+    family_comparisons = check_family_comparisons(score, manifest)
     check_budget(budget, acquisition, scope, design)
     sampling_plan = reports.get("review_plan")
     if sampling_plan is not None:
@@ -423,6 +570,16 @@ def verify_reports(documents):
         "budget_estimate_within_assumptions": budget["estimate_within_supplied_budget"],
         "main_output_limits_verified": budget["main_output_limits_verified"],
         "declared_usage_coverage": usage,
+        **(
+            {
+                "fixed_cutoff_family_outcomes": {
+                    "by_model": family_comparisons,
+                    "interval_support_checked": True,
+                }
+            }
+            if family_comparisons
+            else {}
+        ),
         **(
             {
                 "semantic_review": check_review(
