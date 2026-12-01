@@ -8,7 +8,7 @@ from math import isclose
 
 from aegvanta_bench.__main__ import write_json
 from aegvanta_bench.annotation import REVIEW_SOURCES
-from aegvanta_bench.dataset import digest
+from aegvanta_bench.dataset import canonical, digest
 from aegvanta_bench.evidence import CLAIM_SCHEMA
 from aegvanta_bench.ledger import FUNDING
 from aegvanta_bench.metrics import rate
@@ -22,11 +22,17 @@ from experiments.calibration_family_risk import (
 from experiments.frozen_acquisition import METHOD
 from experiments.frozen_claim_review import PARTITION as REVIEW_PARTITION
 from experiments.frozen_claim_review import validate_review_plan
-from experiments.frozen_study import INTERVAL
+from experiments.frozen_study import (
+    INTERVAL,
+    join_references,
+    load_observations,
+    score_study,
+)
 from experiments.offline_transcripts import (
     PAIRED_CONDITIONS,
     decode_json,
     object_with_fields,
+    read_json,
     read_json_bytes,
 )
 from experiments.request_budget import STATUSES
@@ -35,6 +41,7 @@ from experiments.study_manifest import (
     DESIGN_FIELDS,
     check_manifest_digest,
     check_settings,
+    verify_manifest,
 )
 
 REQUIRED_REPORTS = ("manifest", "acquisition", "score", "failures", "budget")
@@ -484,7 +491,25 @@ def check_review(review, manifest, acquisition, design, failed, sampling_plan=No
     }
 
 
-def verify_reports(documents):
+def verify_score_replay(manifest, recorded_score, *, custody, calibration, arms):
+    settings_path, observations_path, references_path = custody
+    settings = read_json(settings_path)
+    sources = [tuple(read_json(path) for path in group) for group in calibration]
+    verify_manifest(manifest, settings, sources)
+    cohort = load_observations(read_json_bytes(observations_path), manifest)
+    cases = join_references(cohort, read_json_bytes(references_path), manifest)
+    captures = (tuple(read_json(path) for path in group) for group in arms)
+    rebuilt = score_study(manifest, cohort, cases, captures, sources)
+    content = canonical(rebuilt)
+    if content != canonical(recorded_score):
+        raise ValueError("Recorded score differs from deterministic replay")
+    return {
+        "score_content_sha256": sha256(content).hexdigest(),
+        "scored_cases": len(cases),
+    }
+
+
+def verify_reports(documents, *, replay=None):
     reports, hashes = read_pinned(documents)
     manifest = reports["manifest"]
     check_manifest_digest(manifest)
@@ -560,6 +585,16 @@ def verify_reports(documents):
         if "usage" in reports
         else None
     )
+    review = (
+        check_review(
+            reports["review"], manifest, acquisition, design, failed, sampling_plan
+        )
+        if "review" in reports
+        else None
+    )
+    replayed = (
+        verify_score_replay(manifest, score, **replay) if replay is not None else None
+    )
     return {
         "version": 1,
         "purpose": "verified_report_links",
@@ -580,25 +615,15 @@ def verify_reports(documents):
             if family_comparisons
             else {}
         ),
-        **(
-            {
-                "semantic_review": check_review(
-                    reports["review"],
-                    manifest,
-                    acquisition,
-                    design,
-                    failed,
-                    sampling_plan,
-                )
-            }
-            if "review" in reports
-            else {}
-        ),
+        **({"semantic_review": review} if review is not None else {}),
+        **({"score_replay": replayed} if replayed is not None else {}),
         "provider_origin_verified": False,
         "billing_verified": False,
         "execution_authorized": False,
         "api_calls_this_command": 0,
-        "held_out_cases_loaded": 0,
+        "held_out_cases_loaded": replayed["scored_cases"]
+        if replayed is not None and scope["source_kind"] == "provider_export"
+        else 0,
     }
 
 
@@ -611,15 +636,39 @@ def main():
             metavar=("FILE", "RECORDED_SHA256"),
             required=role in REQUIRED_REPORTS,
         )
+    parser.add_argument(
+        "--replay-custody", nargs=3, metavar=("SETTINGS", "OBSERVATIONS", "REFERENCES")
+    )
+    parser.add_argument(
+        "--replay-calibration",
+        action="append",
+        nargs=3,
+        metavar=("PLAN", "TRANSCRIPT", "FIT"),
+    )
+    parser.add_argument(
+        "--replay-arm", action="append", nargs=2, metavar=("PLAN", "TRANSCRIPT")
+    )
     parser.add_argument("--out", required=True)
     args = parser.parse_args()
+    replay = {
+        "custody": args.replay_custody,
+        "calibration": args.replay_calibration,
+        "arms": args.replay_arm,
+    }
+    if any(replay.values()) and not all(replay.values()):
+        parser.error(
+            "--replay-custody, --replay-calibration and --replay-arm are required together"
+        )
     try:
         documents = {
             role: (read_json_bytes(pair[0]), pair[1])
             for role in (*REQUIRED_REPORTS, *OPTIONAL_REPORTS)
             if (pair := getattr(args, role)) is not None
         }
-        write_json(args.out, verify_reports(documents))
+        write_json(
+            args.out,
+            verify_reports(documents, replay=replay if args.replay_custody else None),
+        )
     except (
         ValueError,
         KeyError,

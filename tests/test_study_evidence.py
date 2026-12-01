@@ -2,6 +2,8 @@ import unittest
 from copy import deepcopy
 from hashlib import sha256
 from itertools import product
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from aegvanta_bench.dataset import canonical, digest
@@ -13,15 +15,23 @@ from experiments.calibration_family_risk import (
 )
 from experiments.frozen_acquisition import METHOD
 from experiments.frozen_claim_review import PARTITION
-from experiments.frozen_study import INTERVAL
+from experiments.frozen_study import (
+    INTERVAL,
+    join_references,
+    load_observations,
+    score_study,
+)
 from experiments.frozen_usage import collect_costs
 from experiments.request_budget import STATUSES
 from experiments.study_evidence import (
     PAIRED_FAMILY_OUTCOMES,
     check_family_intervals,
     verify_reports,
+    verify_score_replay,
 )
 from experiments.study_manifest import build_manifest
+from test_frozen_acquisition import captures_for
+from test_frozen_study import build_fixture
 from test_study_manifest import calibration_sources, settings_for
 from test_study_output_caps import fixture_caps
 from test_usage_reconciliation import PROGRAMS
@@ -228,6 +238,72 @@ def review_fixture(reports, source="synthetic_fixture"):
 
 
 class StudyEvidenceTests(unittest.TestCase):
+    def test_score_replay_recomputes_content_and_checks_calibration_before_custody(
+        self,
+    ):
+        manifest, calibration, observations, references = build_fixture("openai")
+        cohort = load_observations(observations, manifest)
+        cases = join_references(cohort, references, manifest)
+        arms = captures_for(manifest, cohort)
+        report = score_study(manifest, cohort, cases, arms, calibration)
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+
+            def group(name, artifacts):
+                paths = [
+                    root / f"{name}-{index}.json" for index in range(len(artifacts))
+                ]
+                for path, artifact in zip(paths, artifacts, strict=True):
+                    path.write_bytes(
+                        artifact if isinstance(artifact, bytes) else canonical(artifact)
+                    )
+                return paths
+
+            paths = {
+                "custody": group(
+                    "custody", (manifest["settings"], observations, references)
+                ),
+                "calibration": [
+                    group(f"cal-{index}", parts)
+                    for index, parts in enumerate(calibration)
+                ],
+                "arms": [
+                    group(f"arm-{index}", parts) for index, parts in enumerate(arms)
+                ],
+            }
+            with (
+                patch("socket.socket", side_effect=AssertionError("Network accessed")),
+                patch(
+                    "aegvanta_bench.run.read_seed",
+                    side_effect=AssertionError("Seed read"),
+                ),
+            ):
+                replay = verify_score_replay(manifest, report, **paths)
+                self.assertEqual(
+                    replay,
+                    {
+                        "score_content_sha256": sha256(canonical(report)).hexdigest(),
+                        "scored_cases": len(cases),
+                    },
+                )
+                model = next(iter(report["models"].values()))
+                model["arms"]["standard"]["metrics"]["unsupported_assertion_rate"] = 0.5
+                with self.assertRaisesRegex(
+                    ValueError, "differs from deterministic replay"
+                ):
+                    verify_score_replay(manifest, report, **paths)
+            paths["calibration"][0][2].write_bytes(b"{}")
+            with (
+                patch(
+                    "experiments.study_evidence.load_observations",
+                    side_effect=AssertionError(
+                        "Custody loaded before calibration verification"
+                    ),
+                ),
+                self.assertRaisesRegex(ValueError, "Fit receipt differs"),
+            ):
+                verify_score_replay(manifest, report, **paths)
+
     def test_synthetic_report_sets_keep_provider_and_budget_scope_separate(self):
         for profile, expected in (("openai", 3240), ("anthropic", 4320)):
             with self.subTest(profile=profile):

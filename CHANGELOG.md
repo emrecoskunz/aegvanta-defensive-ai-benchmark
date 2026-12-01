@@ -8,6 +8,7 @@
 - Compare matched prompt conditions with family-block intervals and audit a counterbalanced capture journal.
 - Report calibration threshold sensitivity under leave-one-family-out refits.
 - Compare fixed-cutoff false closures, accepted escalations and complete deferrals within matched frozen-study families.
+- Recompute a frozen score from committed local inputs before issuing its study receipt.
 - Reconcile saved captures with the local funding ledger and review transcripts with a digest-pinned SOC guard.
 - Exercise transcript replay and claim review in source CI, verify the public manifest and pin Node 24 actions to commit SHAs.
 

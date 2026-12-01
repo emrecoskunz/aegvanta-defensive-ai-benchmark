@@ -14,7 +14,19 @@ python -m experiments.study_evidence \
 
 The verifier checks each file against its separately recorded digest. Acquisition, scoring and failure reports must share the same manifest and the same plan and transcript digests for every model and condition. The reports must agree on scheduled and failed attempts. The budget report must point to the same schedule and request file and use the manifest's calibration scope.
 
-When a score includes the exploratory fixed-cutoff family comparison, the verifier checks the transition counts against both arm summaries and their manifest cutoffs. It recomputes the rate differences and checks whether each interval endpoint is attainable when resampling those transitions. The receipt records the verified family count for each model. Older scores without this comparison still link. Exact interval replication and family membership can be checked by replaying the scoring command from the original inputs.
+When a score includes the exploratory fixed-cutoff family comparison, the verifier checks the transition counts against both arm summaries and their manifest cutoffs. It recomputes the rate differences and checks whether each interval endpoint is attainable when resampling those transitions. The receipt records the verified family count for each model. Older scores without this comparison still link.
+
+## Recompute the score from custody inputs
+
+An evaluator with access to the original local inputs can append these options to the command above. Repeat the calibration and arm options for every registered model and condition.
+
+```bash
+--replay-custody private/settings.json private/observations.json private/references.json \
+--replay-calibration private/calibration-plan.json private/calibration-transcript.json private/calibration-fit.json \
+--replay-arm private/frozen-plan.json private/frozen-transcript.json
+```
+
+Use the evaluator revision committed by the manifest. The command first verifies report links, evaluator source and pilot calibration, then reads the committed observations and references and replays the saved main captures. It compares the entire recomputed score in canonical JSON. The receipt records both the original pinned score file digest and the reproduced content digest. For a declared provider export it also records how many held-out cases it read. A mismatch stops receipt creation. Replay runs offline and does not certify provider origin or human review.
 
 For a declared provider export, add `--usage private/frozen-usage.json USAGE_SHA256` to check the [usage reconciliation](accounting.md) against the exact score file, provider, funded program and expected arm counts. The receipt preserves partial coverage and carries no expense amounts. A run with synthetic fixtures uses the prospective budget check by itself.
 
@@ -22,4 +34,4 @@ When a [frozen semantic review comparison](claim-review.md) exists, add `--revie
 
 All comparisons must match the manifest and ordered capture plan and transcript digests. The receipt records the ratings source, sample size and claim count. When the comparison checked both recorded rating digests, the receipt carries that result. Item aliases, ratings and rationales stay in the private review files. The receipt checks the declared sampling scope. Membership of individual sampled families and reviewer independence remain in the private acquisition and review records.
 
-The receipt records file digests, planned slots and the reported budget or coverage status. It reads only the manifest, supplied report files and the optional sampling plan. Keep the original observations, references, captures and ledger under their existing custody controls. Separate verification is required for source authenticity, billing, human review and execution authorization. A consistent receipt can still report incomplete receipt coverage or a budget estimate above the supplied amount.
+The receipt records file digests, planned slots and the reported budget or coverage status. Without replay it reads the manifest, supplied report files and optional sampling plan. Keep the original observations, references, captures and ledger under their existing custody controls. Separate verification is required for source authenticity, billing, human review and execution authorization. A consistent receipt can still report incomplete receipt coverage or a budget estimate above the supplied amount.
