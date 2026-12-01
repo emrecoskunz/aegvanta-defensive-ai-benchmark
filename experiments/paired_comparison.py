@@ -65,9 +65,9 @@ def matched_families(standard, grounded):
     }
 
 
-def summarize_blocks(blocks):
+def summarize_blocks(blocks, arms=PAIRED_CONDITIONS):
     totals = {}
-    for condition in PAIRED_CONDITIONS:
+    for condition in arms:
         totals[condition] = {}
         for name in blocks[0][condition]:
             numerator = sum(block[condition][name][0] for block in blocks)
@@ -80,21 +80,21 @@ def summarize_blocks(blocks):
     return totals
 
 
-def deltas(totals):
-    standard, grounded = (totals[condition] for condition in PAIRED_CONDITIONS)
+def deltas(totals, arms=PAIRED_CONDITIONS):
+    first, second = (totals[condition] for condition in arms)
     result = {}
-    for name, measurement in grounded.items():
-        left, right = standard[name]["rate"], measurement["rate"]
+    for name, measurement in second.items():
+        left, right = first[name]["rate"], measurement["rate"]
         result[name] = None if left is None or right is None else right - left
     return result
 
 
-def paired_intervals(blocks):
+def paired_intervals(blocks, arms=PAIRED_CONDITIONS):
     rng = random.Random(DEFAULT_SEED)
     samples = defaultdict(list)
     for _ in range(DEFAULT_DRAWS):
         draw = rng.choices(blocks, k=len(blocks))
-        for name, change in deltas(summarize_blocks(draw)).items():
+        for name, change in deltas(summarize_blocks(draw, arms), arms).items():
             if change is not None:
                 samples[name].append(change)
     return {
@@ -102,7 +102,7 @@ def paired_intervals(blocks):
             "interval_95": percentile_interval(samples[name]),
             "defined_draws": len(samples[name]),
         }
-        for name in blocks[0]["standard"]
+        for name in blocks[0][arms[0]]
     }
 
 
