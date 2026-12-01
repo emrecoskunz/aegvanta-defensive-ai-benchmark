@@ -8,11 +8,13 @@ from unittest.mock import patch
 
 from test_frozen_acquisition import captures_for, fixture_journal
 from test_frozen_study import build_fixture
+from test_frozen_usage import declared_study_fixture
 from test_study_manifest import calibration_sources, settings_for
 from test_study_output_caps import fixture_caps
-from test_usage_reconciliation import PROGRAMS
+from test_usage_reconciliation import PROGRAMS, receipt
 
 from aegvanta_bench.dataset import canonical, digest
+from aegvanta_bench.ledger import record_usage
 from experiments.calibration_family_risk import (
     DEFERRED,
     ESCALATED,
@@ -28,7 +30,7 @@ from experiments.frozen_study import (
     load_observations,
     score_study,
 )
-from experiments.frozen_usage import collect_costs
+from experiments.frozen_usage import collect_costs, reconcile_study
 from experiments.request_budget import STATUSES
 from experiments.study_evidence import (
     PAIRED_FAMILY_OUTCOMES,
@@ -201,6 +203,66 @@ def report_fixture(profile, kind="synthetic_fixture", *, review_plan=None):
             **collect_costs(groups, {}, profile, program),
         }
     return reports
+
+
+def usage_replay_fixture(profile, root):
+    reports = report_fixture(profile, "provider_export")
+    settings = reports["manifest"]["settings"]
+    manifest, _, score, arms, calibration = declared_study_fixture(
+        profile, settings=settings
+    )
+    acquisition, failures = reports["acquisition"], reports["failures"]
+    failed = 0
+    for model, entry in score["models"].items():
+        for condition, arm in entry["arms"].items():
+            for name in ("plan_sha256", "transcript_sha256"):
+                acquisition[name][model][condition] = arm[name]
+                failures["models"][model]["arms"][condition][name] = arm[name]
+            count = arm["failed_attempts"]
+            diagnosed = failures["models"][model]["arms"][condition]
+            diagnosed["failed_attempts"] = count
+            diagnosed["failed_attempts_by_reason"] = (
+                {"missing_saved_response": count} if count else {}
+            )
+            failed += count
+    reports["score"]["models"] = score["models"]
+    acquisition["failed_attempts"] = failed
+    failures["distinct_saved_response_body_count"] = (
+        acquisition["verified_slots"] - failed
+    )
+    program = PROGRAMS[profile]
+    database = root / "usage.sqlite"
+    for plan, transcript, *_ in (arms[0], calibration[0]):
+        request_id = transcript["records"][0]["provider_request_id"]
+        record_usage(database, receipt(request_id, profile, model=plan["model"]))
+    raw = canonical(reports["score"])
+    reports["usage"] = reconcile_study(
+        manifest,
+        settings,
+        raw,
+        sha256(raw).hexdigest(),
+        arms,
+        calibration,
+        database,
+        program,
+    )
+
+    def write_groups(name, groups):
+        result = []
+        for index, group in enumerate(groups):
+            paths = []
+            for position, document in enumerate(group):
+                path = root / f"{name}-{index}-{position}.json"
+                path.write_bytes(canonical(document))
+                paths.append(path)
+            result.append(paths)
+        return result
+
+    return reports, {
+        "calibration": write_groups("calibration", calibration),
+        "arms": write_groups("arm", arms),
+        "database": database,
+    }
 
 
 def review_fixture(reports, source="synthetic_fixture"):
@@ -529,6 +591,51 @@ class StudyEvidenceTests(unittest.TestCase):
             ValueError, "matching provider export and funding program"
         ):
             verify_reports(pin(changed))
+
+    def test_usage_replay_rechecks_partial_costs_for_each_provider(self):
+        for profile in PROGRAMS:
+            with self.subTest(profile=profile), TemporaryDirectory() as directory:
+                reports, replay = usage_replay_fixture(profile, Path(directory))
+                before = replay["database"].read_bytes()
+                with patch(
+                    "socket.socket", side_effect=AssertionError("Network accessed")
+                ):
+                    result = verify_reports(pin(reports), usage_replay=replay)
+                    self.assertEqual(
+                        result["declared_usage_coverage"],
+                        {
+                            "expected_program": PROGRAMS[profile],
+                            "matched_slots": 2,
+                            "all_planned_slots_matched": False,
+                            "usage_report_content_sha256": sha256(
+                                canonical(reports["usage"])
+                            ).hexdigest(),
+                        },
+                    )
+                    self.assertFalse(result["billing_verified"])
+                    self.assertEqual(result["held_out_cases_loaded"], 0)
+                    self.assertNotIn("score_replay", result)
+                    self.assertNotIn(b"matched_gross_usd_estimate", canonical(result))
+                    self.assertNotIn(b"fictional-study-request", canonical(result))
+
+                    reports["usage"]["matched_gross_usd_estimate"] = "99999.00"
+                    with self.assertRaisesRegex(
+                        ValueError, "Recorded usage differs from deterministic replay"
+                    ):
+                        verify_reports(pin(reports), usage_replay=replay)
+                self.assertEqual(replay["database"].read_bytes(), before)
+
+    def test_usage_replay_requires_a_pinned_provider_report(self):
+        with patch(
+            "experiments.study_evidence.replay_usage_content",
+            side_effect=AssertionError("Usage inputs opened before report validation"),
+        ):
+            with self.assertRaisesRegex(ValueError, "requires a pinned usage report"):
+                verify_reports(pin(report_fixture("openai")), usage_replay={})
+            reports = report_fixture("anthropic", "provider_export")
+            reports["usage"]["expected_program"] = PROGRAMS["openai"]
+            with self.assertRaisesRegex(ValueError, "matching provider export"):
+                verify_reports(pin(reports), usage_replay={})
 
     def test_semantic_review_matches_all_arms_and_preserves_declared_ratings_source(
         self,

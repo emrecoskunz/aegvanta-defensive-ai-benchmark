@@ -82,6 +82,8 @@ python -m experiments.frozen_usage \
 
 The audit requires declared provider exports and rejects request IDs reused across calibration and study captures. It reads one SQLite snapshot and applies the same amount and attribution tests as development reconciliation. Gross estimates are added without intermediate rounding. The report gives separate calibration and study subtotals, including matching receipts from failed slots. The complete planned-slot total is null until every planned slot has a verified local match. The report omits provider request IDs, original case IDs and raw receipts.
 
+Record the audit file digest. The [study report verifier](study-evidence.md#recompute-the-score-from-custody-inputs) can replay the audit against the same local ledger and capture sources. A successful replay adds the complete report's content digest to the coverage counts.
+
 The arithmetic validator is covered by the evaluator protocol and frozen companion-source digests. Reproduce an earlier manifest at its declared evaluator revision. Use the current source to prepare and freeze any subsequent study.
 
 The scope covers only request IDs captured for planned slots. Reconcile earlier retries, exploratory calls, provider discounts and adjustments with their own privately retained records and invoice review. The audit does not authenticate the score's author, grant spending permission, or verify billing.

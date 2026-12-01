@@ -18,9 +18,10 @@ from test_study_manifest import calibration_sources, settings_for
 from test_usage_reconciliation import PROGRAMS, receipt
 
 
-def declared_study_fixture(profile):
-    settings = settings_for(profile, "provider_export")
-    settings["calibration_repeats"] = 1
+def declared_study_fixture(profile, *, settings=None):
+    if settings is None:
+        settings = settings_for(profile, "provider_export")
+        settings["calibration_repeats"] = 1
     calibration = calibration_sources(settings)
     manifest = build_manifest(settings, calibration)
     design = manifest["design"]

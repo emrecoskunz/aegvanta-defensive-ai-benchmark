@@ -39,6 +39,16 @@ The verifier reconstructs the schedule and request bodies from the same observat
 
 For a declared provider export, add `--usage private/frozen-usage.json USAGE_SHA256` to check the [usage reconciliation](accounting.md) against the exact score file, provider, funded program and expected arm counts. The receipt preserves partial coverage and carries no expense amounts. A run with synthetic fixtures uses the prospective budget check by itself.
 
+To also reproduce the complete usage audit, supply the read-only local ledger and every original calibration and study capture. Repeat the capture options for each model and condition.
+
+```bash
+--replay-usage-ledger private/usage.sqlite \
+--replay-calibration private/calibration-plan.json private/calibration-transcript.json private/calibration-fit.json \
+--replay-arm private/frozen-plan.json private/frozen-transcript.json
+```
+
+The verifier uses the pinned score bytes, the committed calibration inputs and the program in the pinned usage report. It compares all reconstructed outcome counts and estimates, then adds `usage_report_content_sha256` to the coverage section. This option works without `--replay-custody` so the accounting coordinator can verify a ledger without obtaining observation or answer files. Use the same ledger snapshot as the original audit. A change to a matched row can invalidate replay even when the gross estimate is unchanged. The receipt exposes a content digest and coverage counts. Provider IDs, receipt line items, expenses and invoice review remain private.
+
 When a [frozen semantic review comparison](claim-review.md) exists, add `--review private/claim-agreement.json REVIEW_SHA256` and `--review-plan private/semantic-review-plan.json REVIEW_PLAN_SHA256`. The verifier checks the exact plan bytes against the manifest and checks the report's trial and family count against that plan. This verification is required for a report with family-cluster agreement intervals. Older comparison reports can also be linked with only `--review`. In that case the receipt records `sampling_plan_bytes_verified: false`.
 
 All comparisons must match the manifest and ordered capture plan and transcript digests. The receipt records the ratings source, sample size and claim count. When the comparison checked both recorded rating digests, the receipt carries that result. Item aliases, ratings and rationales stay in the private review files. The receipt checks the declared sampling scope. Membership of individual sampled families and reviewer independence remain in the private acquisition and review records.

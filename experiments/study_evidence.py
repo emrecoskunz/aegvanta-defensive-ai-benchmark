@@ -2,6 +2,7 @@
 
 import argparse
 import re
+import sqlite3
 from collections import Counter
 from hashlib import sha256
 from math import isclose
@@ -32,6 +33,7 @@ from experiments.frozen_study import (
     load_observations,
     score_study,
 )
+from experiments.frozen_usage import reconcile_study
 from experiments.offline_transcripts import (
     PAIRED_CONDITIONS,
     decode_json,
@@ -632,8 +634,28 @@ def verify_score_replay(
     return verified
 
 
+def replay_usage_content(
+    manifest, score_file, recorded_usage, *, calibration, arms, database
+):
+    rebuilt = reconcile_study(
+        manifest,
+        manifest["settings"],
+        *score_file,
+        (tuple(read_json(path) for path in group) for group in arms),
+        [tuple(read_json(path) for path in group) for group in calibration],
+        database,
+        recorded_usage["expected_program"],
+    )
+    return replay_content_sha(recorded_usage, rebuilt, "usage")
+
+
 def verify_reports(
-    documents, *, replay=None, acquisition_replay=None, review_replay=None
+    documents,
+    *,
+    replay=None,
+    acquisition_replay=None,
+    review_replay=None,
+    usage_replay=None,
 ):
     if acquisition_replay is not None and replay is None:
         raise ValueError("Acquisition replay requires score replay inputs")
@@ -712,6 +734,8 @@ def verify_reports(
         if "usage" in reports
         else None
     )
+    if usage_replay is not None and usage is None:
+        raise ValueError("Usage replay requires a pinned usage report")
     review = (
         check_review(
             reports["review"], manifest, acquisition, design, failed, sampling_plan
@@ -743,6 +767,10 @@ def verify_reports(
         if replay is not None
         else None
     )
+    if usage_replay is not None:
+        usage["usage_report_content_sha256"] = replay_usage_content(
+            manifest, documents["score"], reports["usage"], **usage_replay
+        )
     return {
         "version": 1,
         "purpose": "verified_report_links",
@@ -796,6 +824,7 @@ def main():
     parser.add_argument(
         "--replay-arm", action="append", nargs=2, metavar=("PLAN", "TRANSCRIPT")
     )
+    parser.add_argument("--replay-usage-ledger", metavar="DATABASE")
     parser.add_argument(
         "--replay-acquisition",
         nargs=4,
@@ -807,21 +836,42 @@ def main():
     )
     parser.add_argument("--out", required=True)
     args = parser.parse_args()
-    replay = {
-        "custody": args.replay_custody,
+    replay_sources = {
         "calibration": args.replay_calibration,
         "arms": args.replay_arm,
     }
-    if any(replay.values()) and not all(replay.values()):
+    if args.replay_custody and not all(replay_sources.values()):
         parser.error(
             "--replay-custody, --replay-calibration and --replay-arm are required together"
         )
+    if args.replay_usage_ledger and (
+        not args.usage or not all(replay_sources.values())
+    ):
+        parser.error(
+            "--replay-usage-ledger requires --usage, --replay-calibration and --replay-arm"
+        )
+    if any(replay_sources.values()) and not (
+        args.replay_custody or args.replay_usage_ledger
+    ):
+        parser.error(
+            "--replay-custody or --replay-usage-ledger is required with capture inputs"
+        )
+    replay = (
+        {**replay_sources, "custody": args.replay_custody}
+        if args.replay_custody
+        else None
+    )
+    usage_replay = (
+        {**replay_sources, "database": args.replay_usage_ledger}
+        if args.replay_usage_ledger
+        else None
+    )
     acquisition_replay = {
         "acquisition_inputs": args.replay_acquisition,
         "raw_captures": args.replay_raw_capture,
     }
     if any(acquisition_replay.values()) and (
-        not all(acquisition_replay.values()) or not all(replay.values())
+        not all(acquisition_replay.values()) or replay is None
     ):
         parser.error(
             "--replay-acquisition and --replay-raw-capture require all score replay options"
@@ -842,11 +892,12 @@ def main():
             args.out,
             verify_reports(
                 documents,
-                replay=replay if args.replay_custody else None,
+                replay=replay,
                 acquisition_replay=acquisition_replay
                 if args.replay_acquisition
                 else None,
                 review_replay=args.replay_review,
+                usage_replay=usage_replay,
             ),
         )
     except (
@@ -857,6 +908,7 @@ def main():
         OSError,
         ArithmeticError,
         RecursionError,
+        sqlite3.Error,
     ) as error:
         parser.exit(2, f"{parser.prog}: {error}\n")
 
