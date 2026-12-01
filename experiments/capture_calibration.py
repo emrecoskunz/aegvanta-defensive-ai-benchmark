@@ -32,6 +32,11 @@ def fit_capture(plan, transcript):
         "fit_partition": plan["partition"],
         "capture_id": plan["capture_id"],
         **{key: plan[key] for key in MATCHED_FIELDS},
+        **(
+            {"output_token_cap": plan["output_token_cap"]}
+            if "output_token_cap" in plan
+            else {}
+        ),
         "calibration_sha256": plan["calibration_sha256"],
         "plan_sha256": digest(plan),
         "transcript_sha256": digest(transcript),
@@ -56,6 +61,10 @@ def transfer_capture(fit, calibration_plan, calibration_transcript, plan, transc
     for key in MATCHED_FIELDS:
         if plan[key] != expected_fit[key]:
             raise ValueError(f"Calibration and development captures disagree on {key}")
+    if plan.get("output_token_cap") != expected_fit.get("output_token_cap"):
+        raise ValueError(
+            "Calibration and development captures disagree on output_token_cap"
+        )
     check_disjoint_request_ids(calibration_transcript, transcript)
     fitted_families = {
         fold["omitted_family"] for fold in expected_fit["leave_one_family_out"]["folds"]
@@ -73,6 +82,11 @@ def transfer_capture(fit, calibration_plan, calibration_transcript, plan, transc
         "partition": plan["partition"],
         "capture_id": plan["capture_id"],
         **{key: plan[key] for key in MATCHED_FIELDS},
+        **(
+            {"output_token_cap": plan["output_token_cap"]}
+            if "output_token_cap" in plan
+            else {}
+        ),
         "development_sha256": plan["development_sha256"],
         "plan_sha256": digest(plan),
         "transcript_sha256": digest(transcript),

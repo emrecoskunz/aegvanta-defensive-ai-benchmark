@@ -4,7 +4,7 @@ Build a separate manifest for each registered provider profile before final coll
 
 ## Study settings
 
-Supply one version 1 JSON object with the following fields. Use private settings and artifacts for a real study.
+Supply one version 2 JSON object with the following fields when binding a study to explicit output limits. Use private settings and artifacts for a real study.
 
 | Field | Value |
 | --- | --- |
@@ -14,12 +14,15 @@ Supply one version 1 JSON object with the following fields. Use private settings
 | `recorded_at_utc` | Declared record time in YYYY-MM-DDTHH:MM:SSZ form |
 | `evaluator_revision` | The full Git commit of the source checkout used for the preflight |
 | `calibration_repeats` | Positive repeat count per model and condition, matching each capture plan |
+| `output_token_caps` | One output token limit per exact registered model ID, shared by both prompt conditions and both phases |
 | `semantic_review_plan_sha256` | SHA-256 of the exact bytes of the privately retained review plan |
 | `custody` | Object with the four lowercase SHA-256 digests described below |
 
 The custody record contains `custodian_record_sha256` for the exact bytes of the custodian's dated record, `observations_sha256` for the exact bytes of the private observations artifact, and `references_sha256` for the exact bytes of the separate private reference artifact. `seed_commitment_sha256` uses the benchmark's `digest(seed.hex())` convention with raw seed bytes. Have the custodian supply these commitments separately for each provider. Keep originals, keys, and their access records under private custody.
 
 The [custodian exporter](custodian-export.md) writes a commitments object with these exact keys.
+
+Set each cap before collecting the matching public pilot calibration. The cap must match the version 2 calibration plan and its fit receipt. Main study request digests are rebuilt with the same cap from the verified manifest. Retain version 1 settings for replay of legacy captures at their recorded revisions.
 
 ## Build and verify
 
@@ -37,7 +40,7 @@ python -m experiments.study_manifest verify --settings private/openai-settings.j
   --manifest private/openai-manifest.json
 ```
 
-Verification rebuilds the manifest and prints its digest only after all fields match. Rebuild from the recorded evaluator revision. The manifest binds the actual protocol and companion source digests, while the revision and date fields are operator declarations. The preflight also detects a missing arm, a changed cutoff or repeated provider request IDs. It stores calibration digests and cutoffs without exposing raw responses or request IDs.
+Verification rebuilds the manifest and prints its digest only after all fields match. Rebuild from the recorded evaluator revision. The manifest binds the actual protocol and companion source digests, while the revision and date fields are operator declarations. The preflight also detects a missing arm, a changed cutoff, an output limit mismatch or repeated provider request IDs. It stores calibration digests and cutoffs without exposing raw responses or request IDs.
 
 After verifying each manifest, check that the two records declare distinct study IDs and distinct seed, observation and reference commitments.
 

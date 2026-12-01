@@ -16,6 +16,8 @@ Keep the preparation directory private. The command writes `schedule.json`, `req
 
 The schedule stores ordered case and trial slots with model, condition and request digest. Fetch each exact adapter body from the `bodies` object in `requests.json` using the slot's `request_sha256`. Repeated slots reuse a stored body. Condition order is counterbalanced by family and trial. For multiple models the first model rotates by family and trial using a separate ranking. The two conditions of a model remain adjacent within a matched case. Changing a body or the planned ordering requires a new recorded preparation.
 
+With version 2 study settings the schedule also records the per-model output caps used for calibration. Each request digest covers the corresponding provider field. Use the [prepared request budget audit](study-budget.md#check-prepared-main-request-limits) to compare those exact bodies against the prospective limits.
+
 ## Audit after collecting and normalizing responses
 
 Keep a private version 1 JSON journal with `version`, `schedule_sha256` and `records`. Copy every field from each schedule slot into its corresponding journal record. Add `started_at`, `finished_at`, `status` and `provider_request_id`. Use UTC timestamps ending in `Z`. Record missing or failed outcomes and follow the normalized transcript's request identifier rules. This audit expects nonoverlapping planned slots. Keep earlier retries and outside-plan usage in the applicable private records.

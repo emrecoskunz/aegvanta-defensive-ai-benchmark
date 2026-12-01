@@ -15,7 +15,7 @@ from experiments.frozen_study import (
     make_plan,
     score_study,
 )
-from experiments.offline_transcripts import ADAPTERS, normalize_capture_records
+from experiments.offline_transcripts import normalize_capture_records, request_body
 from experiments.study_manifest import build_manifest
 from test_study_manifest import calibration_sources, settings_for
 
@@ -48,8 +48,12 @@ def fixture_artifacts(profile, families):
     )
 
 
-def build_fixture(profile, kind="synthetic_fixture", families=2):
+def build_fixture(
+    profile, kind="synthetic_fixture", families=2, *, output_token_caps=None
+):
     settings = settings_for(profile, kind)
+    if output_token_caps is not None:
+        settings.update(version=2, output_token_caps=output_token_caps)
     observations, references = fixture_artifacts(profile, families)
     settings["custody"]["observations_sha256"] = sha256(observations).hexdigest()
     settings["custody"]["references_sha256"] = sha256(references).hexdigest()
@@ -57,8 +61,7 @@ def build_fixture(profile, kind="synthetic_fixture", families=2):
     return build_manifest(settings, sources), sources, observations, references
 
 
-def saved_capture(plan, cohort, predictor=None):
-    adapter = ADAPTERS[plan["provider"]]()
+def saved_capture(plan, cohort, predictor=None, *, output_token_cap=None):
     predictor = predictor or Baseline()
     rows = []
     for trial in range(1, plan["repeats"] + 1):
@@ -95,8 +98,12 @@ def saved_capture(plan, cohort, predictor=None):
                     "trial": trial,
                     "case_id": case_id,
                     "response": response,
-                    "request": adapter.request(
-                        plan["model"], observation, plan["condition"]
+                    "request": request_body(
+                        plan["provider"],
+                        plan["model"],
+                        observation,
+                        plan["condition"],
+                        output_token_cap,
                     ),
                     "provider_request_id": f"request-{key}"
                     if plan["source_kind"] == "provider_export"

@@ -15,6 +15,8 @@ from aegvanta_bench.trials import cluster_intervals
 from experiments.provider_capture import decode_body, identifier
 
 ADAPTERS = {"anthropic": AnthropicAdapter, "openai": OpenAIAdapter}
+OUTPUT_FIELDS = {"openai": "max_output_tokens", "anthropic": "max_tokens"}
+MIN_OUTPUT_TOKENS = {"openai": 16, "anthropic": 1}
 SOURCE_KINDS = ("synthetic_fixture", "provider_export")
 MAX_REPEATS = 20
 MAX_OUTPUT_CHARS = 8192
@@ -80,6 +82,22 @@ def read_json(path):
     return decode_json(read_json_bytes(path))
 
 
+def validate_output_token_cap(provider, cap):
+    minimum = MIN_OUTPUT_TOKENS[provider]
+    if type(cap) is not int or cap < minimum:
+        raise ValueError(
+            f"{provider} output token cap must be an integer of at least {minimum}"
+        )
+
+
+def request_body(provider, model, observation, condition, output_token_cap=None):
+    body = ADAPTERS[provider]().request(model, observation, condition)
+    if output_token_cap is not None:
+        validate_output_token_cap(provider, output_token_cap)
+        body[OUTPUT_FIELDS[provider]] = output_token_cap
+    return body
+
+
 def make_plan(
     source_kind,
     capture_id,
@@ -89,6 +107,7 @@ def make_plan(
     repeats,
     *,
     partition="development",
+    output_token_cap=None,
 ):
     if partition not in PARTITION_DIGESTS:
         raise ValueError("Capture plans require a public pilot partition")
@@ -106,9 +125,10 @@ def make_plan(
         ):
             raise ValueError("Invalid capture ID or model")
     cases = pilot_cases(partition)
-    adapter = ADAPTERS[provider]()
+    cap = {} if output_token_cap is None else {"output_token_cap": output_token_cap}
     return {
-        "version": 1,
+        "version": 2 if cap else 1,
+        **cap,
         "partition": f"pilot/{partition}",
         "source_kind": source_kind,
         "capture_id": capture_id,
@@ -122,7 +142,11 @@ def make_plan(
         ),
         "prompt_sha256": digest(PROMPTS[condition]),
         "requests": {
-            case.case_id: digest(adapter.request(model, case.observation, condition))
+            case.case_id: digest(
+                request_body(
+                    provider, model, case.observation, condition, output_token_cap
+                )
+            )
             for case in cases
         },
     }
@@ -131,7 +155,10 @@ def make_plan(
 def verify_plan(plan, *, partition="development"):
     if partition not in PARTITION_DIGESTS:
         raise ValueError("Capture plans require a public pilot partition")
-    object_with_fields(plan, PLAN_FIELDS | {PARTITION_DIGESTS[partition]}, "plan")
+    fields = PLAN_FIELDS | {PARTITION_DIGESTS[partition]}
+    if isinstance(plan, dict) and plan.get("version") == 2:
+        fields.add("output_token_cap")
+    object_with_fields(plan, fields, "plan")
     expected = make_plan(
         *(
             plan[key]
@@ -145,6 +172,7 @@ def verify_plan(plan, *, partition="development"):
             )
         ),
         partition=partition,
+        output_token_cap=plan.get("output_token_cap"),
     )
     if digest(expected) != digest(plan):
         raise ValueError(
@@ -160,6 +188,26 @@ def check_plan_pair(standard, grounded):
     for key in MATCHED_PLAN_FIELDS:
         if standard[key] != grounded[key]:
             raise ValueError(f"Comparison plans disagree on {key}")
+    if standard.get("output_token_cap") != grounded.get("output_token_cap"):
+        raise ValueError("Comparison plans disagree on output_token_cap")
+
+
+def pilot_requests(plan, *, partition="development"):
+    verify_plan(plan, partition=partition)
+    return {
+        "version": 1,
+        "plan_sha256": digest(plan),
+        "bodies": {
+            case.case_id: request_body(
+                plan["provider"],
+                plan["model"],
+                case.observation,
+                plan["condition"],
+                plan.get("output_token_cap"),
+            )
+            for case in pilot_cases(partition)
+        },
+    }
 
 
 def check_disjoint_request_ids(standard, grounded):
@@ -374,18 +422,20 @@ def main():
     plan.add_argument("--model", required=True)
     plan.add_argument("--condition", required=True, choices=PROMPTS)
     plan.add_argument("--repeats", default=1, type=int)
+    plan.add_argument("--output-token-cap", type=int)
+    requests = sub.add_parser("requests")
     fixture = sub.add_parser("fixture")
     normalize = sub.add_parser("normalize")
     normalize.add_argument("--capture", required=True)
     score = sub.add_parser("score")
     score.add_argument("--transcript", required=True)
-    for command in (fixture, normalize, score):
+    for command in (requests, fixture, normalize, score):
         command.add_argument("--plan", required=True)
-    for command in (plan, fixture, normalize):
+    for command in (plan, requests, fixture, normalize):
         command.add_argument(
             "--partition", choices=PARTITION_DIGESTS, default="development"
         )
-    for command in (plan, fixture, normalize, score):
+    for command in (plan, requests, fixture, normalize, score):
         command.add_argument("--out", required=True)
 
     args = parser.parse_args()
@@ -399,7 +449,10 @@ def main():
                 args.condition,
                 args.repeats,
                 partition=args.partition,
+                output_token_cap=args.output_token_cap,
             )
+        elif args.command == "requests":
+            result = pilot_requests(read_json(args.plan), partition=args.partition)
         elif args.command == "fixture":
             result = fixture_transcript(read_json(args.plan), partition=args.partition)
         elif args.command == "normalize":

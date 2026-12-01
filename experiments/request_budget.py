@@ -10,15 +10,17 @@ from aegvanta_bench.dataset import digest
 from experiments.acquisition_order import slot_key
 from experiments.frozen_acquisition import METHOD
 from experiments.offline_transcripts import (
+    MIN_OUTPUT_TOKENS,
+    OUTPUT_FIELDS,
     SOURCE_KINDS,
     decode_json,
     object_with_fields,
     read_json,
     read_json_bytes,
+    validate_output_token_cap,
 )
 from experiments.study_budget import plan_study
 
-OUTPUT_FIELDS = {"openai": "max_output_tokens", "anthropic": "max_tokens"}
 STATUSES = ("within_assumption", "above_assumption", "missing", "invalid")
 
 
@@ -75,6 +77,11 @@ def audit(schedule, schedule_sha256, raw, requests_sha256, assumptions, repeats)
     if estimate is None:
         raise ValueError("Budget assumptions are required to check output limits")
     models = estimate["by_model"]
+    sealed_caps = schedule.get("output_token_caps", {})
+    if "output_token_caps" in schedule:
+        object_with_fields(sealed_caps, set(models), "scheduled output token caps")
+        for cap in sealed_caps.values():
+            validate_output_token_cap(profile, cap)
     slots = count_scheduled_bodies(schedule, design)
     if {key for _, key in slots} != set(bodies):
         raise ValueError("Schedule and request file cover different bodies")
@@ -92,9 +99,15 @@ def audit(schedule, schedule_sha256, raw, requests_sha256, assumptions, repeats)
             raise ValueError("Invalid model or request body digest")
         ceiling = models[model]["assumptions"]["output_token_cap"]
         value = body.get(limit_field)
+        if model in sealed_caps and (
+            type(value) is not int or value != sealed_caps[model]
+        ):
+            raise ValueError(
+                "Request body limit differs from the scheduled output token cap"
+            )
         if limit_field not in body:
             status = "missing"
-        elif type(value) is not int or value < 1:
+        elif type(value) is not int or value < MIN_OUTPUT_TOKENS[profile]:
             status = "invalid"
         elif value > ceiling:
             status = "above_assumption"

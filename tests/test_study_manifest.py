@@ -48,8 +48,11 @@ def calibration_sources(settings):
             condition,
             settings["calibration_repeats"],
         )
-        plan = make_plan(kind, *args, partition="calibration")
-        fixture = make_plan("synthetic_fixture", *args, partition="calibration")
+        cap = settings.get("output_token_caps", {}).get(model)
+        plan = make_plan(kind, *args, partition="calibration", output_token_cap=cap)
+        fixture = make_plan(
+            "synthetic_fixture", *args, partition="calibration", output_token_cap=cap
+        )
         transcript = fixture_transcript(fixture, partition="calibration")
         transcript["plan_sha256"] = digest(plan)
         if kind == "provider_export":

@@ -11,10 +11,10 @@ from aegvanta_bench.dataset import digest
 from experiments.acquisition_order import audit_journal, paired_slots
 from experiments.frozen_study import check_captures, check_plan, load_observations
 from experiments.offline_transcripts import (
-    ADAPTERS,
     decode_json,
     read_json,
     read_json_bytes,
+    request_body,
 )
 from experiments.study_manifest import verify_manifest
 
@@ -42,6 +42,7 @@ def check_plans(manifest, cohort, plans, calibration):
 def make_schedule(manifest, cohort, plans, calibration, order_seed):
     checked = check_plans(manifest, cohort, plans, calibration)
     design = manifest["design"]
+    settings = manifest["settings"]
     models = design["models"]
     families = defaultdict(list)
     for case_id, row in cohort.items():
@@ -72,13 +73,13 @@ def make_schedule(manifest, cohort, plans, calibration, order_seed):
                         ],
                     }
                 )
-    return {
+    schedule = {
         "version": 1,
         "method": METHOD,
         "order_seed": order_seed,
         "study_manifest_sha256": manifest["manifest_sha256"],
-        "provider": manifest["settings"]["profile"],
-        "source_kind": manifest["settings"]["source_kind"],
+        "provider": settings["profile"],
+        "source_kind": settings["source_kind"],
         "plan_sha256": {
             model: {
                 condition: digest(checked[model, condition])
@@ -88,16 +89,23 @@ def make_schedule(manifest, cohort, plans, calibration, order_seed):
         },
         "slots": slots,
     }
+    if "output_token_caps" in settings:
+        schedule["output_token_caps"] = dict(settings["output_token_caps"])
+    return schedule
 
 
 def requests_for(schedule, cohort):
-    adapter = ADAPTERS[schedule["provider"]]()
+    caps = schedule.get("output_token_caps", {})
     bodies = {}
     for slot in schedule["slots"]:
         key = slot["request_sha256"]
         if key not in bodies:
-            body = adapter.request(
-                slot["model"], cohort[slot["case_id"]]["observation"], slot["condition"]
+            body = request_body(
+                schedule["provider"],
+                slot["model"],
+                cohort[slot["case_id"]]["observation"],
+                slot["condition"],
+                caps.get(slot["model"]),
             )
             if digest(body) != key:
                 raise ValueError("Materialized body differs from its scheduled request")

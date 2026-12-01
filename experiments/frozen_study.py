@@ -13,12 +13,12 @@ from aegvanta_bench.metrics import paired_outcomes, summarize
 from aegvanta_bench.trials import DEFAULT_DRAWS, DEFAULT_SEED, cluster_intervals
 from experiments.calibration_sensitivity import decisions, summarize_selection
 from experiments.offline_transcripts import (
-    ADAPTERS,
     decode_json,
     normalize_capture_records,
     object_with_fields,
     read_json,
     read_json_bytes,
+    request_body,
     validate_transcript,
 )
 from experiments.paired_comparison import (
@@ -184,7 +184,7 @@ def make_plan(manifest, cohort, capture_id, model, condition):
         raise ValueError("Invalid capture ID")
     settings = manifest["settings"]
     provider = settings["profile"]
-    adapter = ADAPTERS[provider]()
+    cap = settings.get("output_token_caps", {}).get(model)
     return {
         "version": 1,
         "study_manifest_sha256": manifest["manifest_sha256"],
@@ -197,7 +197,9 @@ def make_plan(manifest, cohort, capture_id, model, condition):
         "observations_sha256": settings["custody"]["observations_sha256"],
         "prompt_sha256": manifest["prompts_sha256"][condition],
         "requests": {
-            case_id: digest(adapter.request(model, row["observation"], condition))
+            case_id: digest(
+                request_body(provider, model, row["observation"], condition, cap)
+            )
             for case_id, row in cohort.items()
         },
     }

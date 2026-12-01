@@ -75,12 +75,15 @@ This is an exploratory development contrast. Matching local case and trial recor
 Select `--partition calibration` when creating a calibration plan and when running `fixture` or `normalize` against it. Keep one plan and transcript for each exact model and prompt condition. The plan covers the 18 public calibration cases per repeat and records the calibration observation fingerprint. Existing development plans keep their original format.
 
 ```sh
-python -m experiments.offline_transcripts plan --partition calibration --source-kind synthetic_fixture --capture-id example-calibration --provider openai --model fixture-only --condition grounded --out runs/calibration-plan.json
+python -m experiments.offline_transcripts plan --partition calibration --source-kind synthetic_fixture --capture-id example-calibration --provider openai --model fixture-only --condition grounded --output-token-cap 256 --out runs/calibration-plan.json
+python -m experiments.offline_transcripts requests --partition calibration --plan runs/calibration-plan.json --out runs/calibration-requests.json
 python -m experiments.offline_transcripts fixture --partition calibration --plan runs/calibration-plan.json --out runs/calibration.json
 python -m experiments.capture_calibration fit --calibration-plan runs/calibration-plan.json --calibration-transcript runs/calibration.json --out runs/calibration-fit.json
 ```
 
-The fit receipt links the cutoff to canonical digests of the saved plan and complete transcript. It records failed attempts, invalid outputs, the in-sample error and coverage, and the leave-one-family-out sensitivity. Each omitted family includes all of its variants and repeats. When no cutoff satisfies the empirical risk rule, the cutoff is null and the selective policy defers every case.
+The illustrative token cap produces a version 2 plan. The offline `requests` command verifies the plan and emits the exact bodies indexed by case ID. Each OpenAI body carries `max_output_tokens` and each Claude body carries `max_tokens`. Use the cap registered for the model in the [study settings](study-manifest.md#study-settings). OpenAI counts reasoning tokens within its output ceiling. The provider's model and account limits still apply. [OpenAI Responses API](https://developers.openai.com/api/reference/resources/responses/methods/create) · [Claude Messages API](https://platform.claude.com/docs/en/api/messages/create)
+
+The fit receipt links the cutoff to canonical digests of the saved plan and complete transcript. It records the cap when one was set, failed attempts, invalid outputs, the in-sample error and coverage, and the leave-one-family-out sensitivity. Each omitted family includes all of its variants and repeats. When no cutoff satisfies the empirical risk rule, the cutoff is null and the selective policy defers every case.
 
 A separate development capture with the matching model, prompt condition, protocol and source kind can test how the saved cutoff transfers. The command recomputes the receipt from the original calibration artifacts, checks family and provider request ID separation, and reports both pre-threshold and post-threshold outcomes. The report marks the transfer as exploratory because development may have informed prompt selection. A passing transfer supplies no guarantee about final cases or production systems.
 

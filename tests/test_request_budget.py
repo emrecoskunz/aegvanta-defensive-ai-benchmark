@@ -15,10 +15,12 @@ from test_frozen_study import build_fixture
 from test_study_budget import fictitious_assumptions
 
 
-def prepare_fixture(profile, directory):
+def prepare_fixture(profile, directory, *, output_token_caps=None):
     design = plan_study(profile)
     manifest, calibration, observations, _ = build_fixture(
-        profile, families=design["held_out_family_count"]
+        profile,
+        families=design["held_out_family_count"],
+        output_token_caps=output_token_caps,
     )
     cohort = load_observations(observations, manifest)
     plans = [

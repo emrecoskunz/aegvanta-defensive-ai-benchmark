@@ -13,7 +13,12 @@ from aegvanta_bench.dataset import CONFIG, digest
 from aegvanta_bench.providers import PROMPTS
 from aegvanta_bench.run import protocol_hash
 from experiments.capture_calibration import fit_capture
-from experiments.offline_transcripts import SOURCE_KINDS, object_with_fields, read_json
+from experiments.offline_transcripts import (
+    SOURCE_KINDS,
+    object_with_fields,
+    read_json,
+    validate_output_token_cap,
+)
 from experiments.study_budget import plan_study
 
 SETTINGS_FIELDS = {
@@ -48,6 +53,7 @@ COMPANION_SOURCES = (
     "offline_transcripts.py",
     "paired_comparison.py",
     "provider_capture.py",
+    "request_budget.py",
     "study_budget.py",
     "study_manifest.py",
     "usage_reconciliation.py",
@@ -55,9 +61,13 @@ COMPANION_SOURCES = (
 
 
 def check_settings(settings):
-    object_with_fields(settings, SETTINGS_FIELDS, "study settings")
-    if type(settings["version"]) is not int or settings["version"] != 1:
+    if not isinstance(settings, dict):
+        raise ValueError("Invalid study settings fields")
+    version = settings.get("version")
+    if type(version) is not int or version not in (1, 2):
         raise ValueError("Unsupported study settings version")
+    fields = SETTINGS_FIELDS | ({"output_token_caps"} if version == 2 else set())
+    object_with_fields(settings, fields, "study settings")
     if settings["profile"] not in CONFIG["experiments"]:
         raise ValueError("Unknown study profile")
     if settings["source_kind"] not in SOURCE_KINDS:
@@ -77,6 +87,13 @@ def check_settings(settings):
             raise ValueError("Declared commitments must be lowercase SHA-256 digests")
     if custody["observations_sha256"] == custody["references_sha256"]:
         raise ValueError("Observation and reference commitments must be distinct")
+    if version == 2:
+        provider = settings["profile"]
+        caps = settings["output_token_caps"]
+        models = plan_study(provider)["models"]
+        object_with_fields(caps, set(models), "model output token caps")
+        for cap in caps.values():
+            validate_output_token_cap(provider, cap)
 
 
 def calibration_index(settings, design, sources):
@@ -84,6 +101,7 @@ def calibration_index(settings, design, sources):
     indexed = {}
     capture_ids = set()
     request_ids = set()
+    caps = settings.get("output_token_caps", {})
     for plan, transcript, supplied_fit in sources:
         fit = fit_capture(plan, transcript)
         arm = (fit["model"], fit["condition"])
@@ -99,6 +117,8 @@ def calibration_index(settings, design, sources):
             raise ValueError(
                 "Calibration provider, source or repeat count differs from the study"
             )
+        if plan.get("output_token_cap") != caps.get(fit["model"]):
+            raise ValueError("Calibration output token cap differs from the study")
         if digest(fit) != digest(supplied_fit):
             raise ValueError(
                 "Fit receipt differs from its validated calibration artifacts"
@@ -185,6 +205,8 @@ def build_manifest(settings, sources):
             "held_out_cases_loaded": 0,
         },
     }
+    if "output_token_caps" in settings:
+        manifest["settings"]["output_token_caps"] = dict(settings["output_token_caps"])
     return {**manifest, "manifest_sha256": digest(manifest)}
 
 
