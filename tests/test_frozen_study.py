@@ -6,7 +6,7 @@ from hashlib import sha256
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from aegvanta_bench.dataset import digest, pilot_cases
+from aegvanta_bench.dataset import LABELS, digest, pilot_cases
 from aegvanta_bench.providers import Baseline, Mock
 from experiments.frozen_study import (
     check_plan,
@@ -214,6 +214,51 @@ class FrozenStudyTests(unittest.TestCase):
         plan["repeats"] += 1
         with self.assertRaisesRegex(ValueError, "Capture plan differs"):
             check_plan(manifest, cohort, plan)
+
+    def test_rebound_reference_disposition_and_unrelated_citation_are_rejected(self):
+        manifest, _, observations, raw = build_fixture("openai", families=24)
+        cohort = load_observations(observations, manifest)
+        refs = json.loads(raw)
+        complete = next(
+            row
+            for row in cohort.values()
+            if row["variant"] == "complete" and len(row["observation"]["evidence"]) > 2
+        )
+        complete_reference = next(
+            row for row in refs["cases"] if row["case_id"] == complete["case_id"]
+        )
+        unrelated = next(
+            record["id"]
+            for record in complete["observation"]["evidence"]
+            if record["id"] not in complete_reference["required_ids"]
+        )
+        for failure in ("flipped_decision", "inapplicable_citation"):
+            with self.subTest(failure=failure):
+                altered = deepcopy(refs)
+                family = [
+                    ref
+                    for ref in altered["cases"]
+                    if cohort[ref["case_id"]]["family"] == complete["family"]
+                ]
+                missing = next(ref for ref in family if ref["label"] == LABELS[2])
+                successful = missing["required_ids"][0]
+                for ref in family:
+                    if failure == "flipped_decision" and ref is not missing:
+                        ref["label"] = (
+                            LABELS[1] if ref["label"] == LABELS[0] else LABELS[0]
+                        )
+                    elif failure == "inapplicable_citation":
+                        ref["required_ids"] = [
+                            unrelated if item == successful else item
+                            for item in ref["required_ids"]
+                        ]
+                changed = json.dumps(altered).encode()
+                recommitted = deepcopy(manifest)
+                recommitted["settings"]["custody"]["references_sha256"] = sha256(
+                    changed
+                ).hexdigest()
+                with self.assertRaisesRegex(ValueError, "observation-only rubric"):
+                    join_references(cohort, changed, recommitted)
 
     def test_declared_provider_path_checks_allocation_and_reuse(self):
         manifest, calibration, raw, refs = build_fixture("openai", "provider_export")

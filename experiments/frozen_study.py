@@ -10,6 +10,7 @@ from aegvanta_bench.__main__ import write_json
 from aegvanta_bench.dataset import CONTROL_FIELDS, LABELS, Case, allocation, digest
 from aegvanta_bench.evidence import adjudicate
 from aegvanta_bench.metrics import paired_outcomes, summarize
+from aegvanta_bench.pilot_audit import read_evidence
 from aegvanta_bench.trials import DEFAULT_DRAWS, DEFAULT_SEED, cluster_intervals
 from experiments.calibration_sensitivity import decisions, summarize_selection
 from experiments.offline_transcripts import (
@@ -173,6 +174,12 @@ def join_references(cohort, raw, manifest):
         ):
             raise ValueError(
                 "Matched variants must keep the shared evidence and omit the reference record"
+            )
+    for case in cases.values():
+        decision, citations = read_evidence(case.observation)
+        if case.label != decision or set(case.required_ids) != set(citations):
+            raise ValueError(
+                "Reference decision or evidence differs from the observation-only rubric"
             )
     return [cases[key] for key in sorted(cases)]
 

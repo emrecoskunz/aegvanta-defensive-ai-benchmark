@@ -15,6 +15,8 @@ The custodian records SHA-256 over the exact bytes of two version 1 UTF-8 JSON d
 
 Retain the exact bytes used to create the manifest commitments. For declared provider exports, the observation family IDs must match the registered allocation for that provider. Synthetic rehearsals use unregistered family IDs and stay labeled synthetic. Each family retains its complete, missing and misleading variants. The complete and misleading variants share the evidence list. The scoring join checks that the missing variant omits the applicable reference record and that every reference citation resolves within its own case.
 
+Before scoring, the join independently applies the observation rubric also used in the pilot audit. The reference decision and required citation set must match that reading of the original observation. A consistent change to both matched labels, or a replacement citation that happens to resolve locally, is rejected even if the modified reference bytes are committed. This check uses the defined synthetic policy and does not replace independent human adjudication. The scoring source is pinned by the manifest. Reproduce older manifests with their recorded evaluator revision.
+
 Keep observations, references, plans and raw captures private. Supply the public pilot calibration plan, normalized transcript and fit receipt for every registered arm when verifying the manifest. Store output in a private review location until authorized to disclose it.
 
 ## Plan, normalize and score
