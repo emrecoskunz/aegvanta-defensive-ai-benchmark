@@ -11,6 +11,7 @@ from aegvanta_bench.evidence import adjudicate
 from aegvanta_bench.providers import PROMPTS
 from aegvanta_bench.run import protocol_hash
 from aegvanta_bench.trials import DEFAULT_DRAWS, DEFAULT_SEED
+from experiments.acquisition_order import METHOD, audit_journal, paired_slots
 from experiments.evidence_join_controls import DESIGN, development_controls
 from experiments.offline_transcripts import (
     ADAPTERS,
@@ -220,7 +221,55 @@ def measure(cases, repeats, scored):
     }
 
 
-def compare(controls, standard, grounded):
+def make_schedule(controls, standard, grounded, order_seed):
+    check_plan_pair(standard, grounded)
+    arms = {"standard": standard, "grounded": grounded}
+    for plan in arms.values():
+        verify_plan(controls, plan)
+    families = defaultdict(list)
+    for case in controls[0]:
+        families[case.family].append(case.case_id)
+    return {
+        "version": 1,
+        "method": METHOD,
+        "design": DESIGN,
+        "partition": PARTITION,
+        "order_seed": order_seed,
+        "plan_sha256": {condition: digest(plan) for condition, plan in arms.items()},
+        "slots": paired_slots(families, arms, standard["repeats"], order_seed),
+    }
+
+
+def check_acquisition(controls, plans, transcripts, acquisition):
+    schedule, recorded_sha256, journal = acquisition
+    if digest(schedule) != recorded_sha256:
+        raise ValueError("Schedule differs from the recorded digest")
+    rebuilt = make_schedule(controls, *plans, schedule["order_seed"])
+    if digest(rebuilt) != recorded_sha256:
+        raise ValueError("Schedule differs from the join plans and order seed")
+    attempts = {
+        (condition, row["trial"], row["case_id"]): row
+        for condition, transcript in zip(PAIRED_CONDITIONS, transcripts, strict=True)
+        for row in transcript["records"]
+    }
+    audit_journal(rebuilt, journal, attempts)
+    first = defaultdict(Counter)
+    for slot in rebuilt["slots"][::2]:
+        first[str(slot["trial"])][slot["condition"]] += 1
+    return {
+        "method": rebuilt["method"],
+        "schedule_sha256": recorded_sha256,
+        "journal_sha256": digest(journal),
+        "verified_slots": len(rebuilt["slots"]),
+        "failed_attempts": sum(row["status"] == "failed" for row in attempts.values()),
+        "first_condition_counts_per_trial": {
+            trial: dict(counts) for trial, counts in first.items()
+        },
+        "journal_timestamps_authenticated": False,
+    }
+
+
+def compare(controls, standard, grounded, *, acquisition=None):
     standard_plan, _, _ = standard
     grounded_plan, _, _ = grounded
     check_plan_pair(standard_plan, grounded_plan)
@@ -228,6 +277,11 @@ def compare(controls, standard, grounded):
     check_disjoint_request_ids(left[1], right[1])
     if not left[2].isdisjoint(right[2]):
         raise ValueError("A saved response body ID is reused across the two join arms")
+    acquisition_report = {}
+    if acquisition is not None:
+        acquisition_report["acquisition_order"] = check_acquisition(
+            controls, (standard_plan, grounded_plan), (left[1], right[1]), acquisition
+        )
     return {
         "version": 1,
         "analysis": "exploratory_paired_development_evidence_joins",
@@ -250,6 +304,7 @@ def compare(controls, standard, grounded):
         "provider_origin_verified": False,
         "api_calls_this_command": 0,
         "funding_receipts_posted": 0,
+        **acquisition_report,
         "delta_direction": "grounded_minus_standard",
         "arms": {
             plan["condition"]: {
@@ -283,14 +338,21 @@ def main():
         )
     requests_parser = sub.add_parser("requests")
     requests_parser.add_argument("--plan", required=True)
+    schedule_parser = sub.add_parser("schedule")
+    schedule_parser.add_argument("--order-seed", type=int, required=True)
     comparison = sub.add_parser("compare")
     for name in PAIRED_CONDITIONS:
+        schedule_parser.add_argument(f"--{name}-plan", required=True)
         comparison.add_argument(
             "--" + name, nargs=3, required=True, metavar=("PLAN", "CAPTURE", "SHA256")
         )
-    for command in (plan_parser, requests_parser, comparison):
+    comparison.add_argument("--schedule", nargs=2, metavar=("FILE", "DIGEST"))
+    comparison.add_argument("--journal")
+    for command in (plan_parser, requests_parser, schedule_parser, comparison):
         command.add_argument("--out", required=True)
     args = parser.parse_args()
+    if args.command == "compare" and bool(args.schedule) != bool(args.journal):
+        comparison.error("Supply --schedule and --journal together")
     try:
         controls = load_controls(Path(__file__).resolve().parents[1])
         if args.command == "plan":
@@ -299,13 +361,26 @@ def main():
             )
         elif args.command == "requests":
             result = verify_plan(controls, read_json(args.plan))
+        elif args.command == "schedule":
+            result = make_schedule(
+                controls,
+                read_json(args.standard_plan),
+                read_json(args.grounded_plan),
+                args.order_seed,
+            )
         else:
             arms = [
                 (read_json(plan), read_json_bytes(raw), checksum)
                 for plan, raw, checksum in (args.standard, args.grounded)
             ]
-            result = compare(controls, *arms)
+            acquisition = None
+            if args.schedule:
+                file, checksum = args.schedule
+                acquisition = read_json(file), checksum, read_json(args.journal)
+            result = compare(controls, *arms, acquisition=acquisition)
         write_json(args.out, result)
+        if args.command == "schedule":
+            print(digest(result))
     except (ValueError, KeyError, TypeError, OSError, RecursionError) as error:
         parser.exit(2, f"{parser.prog}: {error}")
 

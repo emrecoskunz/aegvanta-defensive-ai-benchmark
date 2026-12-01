@@ -1,6 +1,7 @@
 import json
 import unittest
 from copy import deepcopy
+from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 from pathlib import Path
 from unittest.mock import patch
@@ -11,6 +12,7 @@ from experiments.evidence_join_capture import (
     capture_plan,
     compare,
     load_controls,
+    make_schedule,
     score_capture,
     verify_plan,
 )
@@ -78,10 +80,86 @@ def sealed(plan, capture):
     return plan, raw, sha256(raw).hexdigest()
 
 
+def journal_for(schedule, standard, grounded):
+    attempts = {
+        (condition, row["trial"], row["case_id"]): row
+        for condition, capture in (("standard", standard), ("grounded", grounded))
+        for row in capture["records"]
+    }
+    beginning = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    records = []
+    for slot in schedule["slots"]:
+        attempt = attempts[slot["condition"], slot["trial"], slot["case_id"]]
+        start = beginning + timedelta(seconds=2 * (slot["sequence"] - 1))
+        end = start + timedelta(seconds=1)
+        records.append(
+            {
+                **slot,
+                "status": "failed" if attempt["response"] is None else "response",
+                "provider_request_id": attempt["provider_request_id"],
+                "started_at": start.isoformat().replace("+00:00", "Z"),
+                "finished_at": end.isoformat().replace("+00:00", "Z"),
+            }
+        )
+    return {"version": 1, "schedule_sha256": digest(schedule), "records": records}
+
+
 class EvidenceJoinCaptureTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.controls = load_controls(ROOT)
+
+    def test_schedule_and_journal_bind_every_slot_to_the_compared_captures(self):
+        left_plan, left_capture = arm(
+            self.controls, "anthropic", "standard", "provider_export"
+        )
+        right_plan, right_capture = arm(
+            self.controls, "anthropic", "grounded", "provider_export"
+        )
+        right_capture["records"][0]["response"] = None
+        schedule = make_schedule(self.controls, left_plan, right_plan, 604)
+        journal = journal_for(schedule, left_capture, right_capture)
+        arms = sealed(left_plan, left_capture), sealed(right_plan, right_capture)
+        order = (schedule, digest(schedule), journal)
+        checked = compare(self.controls, *arms, acquisition=order)["acquisition_order"]
+        self.assertEqual(checked["verified_slots"], 1152)
+        self.assertEqual(checked["failed_attempts"], 1)
+        self.assertEqual(
+            checked["first_condition_counts_per_trial"],
+            {
+                "1": {"standard": 144, "grounded": 144},
+                "2": {"standard": 144, "grounded": 144},
+            },
+        )
+        self.assertFalse(checked["journal_timestamps_authenticated"])
+        self.assertEqual(checked["journal_sha256"], digest(journal))
+        for change, error in (
+            ("slot_order", "Journal order or request differs"),
+            ("request_id", "Journal outcome differs"),
+            ("timestamp", "timestamps overlap or reverse"),
+        ):
+            with self.subTest(change=change):
+                edited = deepcopy(journal)
+                rows = edited["records"]
+                if change == "slot_order":
+                    rows[0], rows[1] = rows[1], rows[0]
+                elif change == "request_id":
+                    rows[0]["provider_request_id"] = "unrelated-request"
+                else:
+                    rows[1]["started_at"] = rows[0]["started_at"]
+                with self.assertRaisesRegex(ValueError, error):
+                    compare(
+                        self.controls,
+                        *arms,
+                        acquisition=(schedule, digest(schedule), edited),
+                    )
+        rebuilt_wrongly = dict(schedule, order_seed=605)
+        with self.assertRaisesRegex(ValueError, "join plans and order seed"):
+            compare(
+                self.controls,
+                *arms,
+                acquisition=(rebuilt_wrongly, digest(rebuilt_wrongly), journal),
+            )
 
     def test_both_native_shapes_preserve_failures_and_match_source_families(self):
         for provider in ("openai", "anthropic"):

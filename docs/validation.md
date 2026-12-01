@@ -53,6 +53,14 @@ python -m experiments.evidence_join_capture compare --standard runs/joins-standa
 
 The comparison requires supported citations for all three decisions to count a triple as supported. Unsupported claims are measured separately. Missing, refused or malformed outcomes remain in the case and triple denominators. The report includes per-axis counts and paired percentile intervals over source families, with all axes, variants and repeats retained together. This exploratory contrast uses authored public development controls. Report scripted results using their fixture provenance and keep the contrast separate from the registered final study.
 
+For ordered acquisition, prepare the schedule from the two plans before saving any responses.
+
+```sh
+python -m experiments.evidence_join_capture schedule --standard-plan runs/joins-standard-plan.json --grounded-plan runs/joins-grounded-plan.json --order-seed 604 --out runs/joins-schedule.json
+```
+
+Record the canonical schedule digest printed by this command. The schedule keeps the two conditions adjacent for every case. It balances which condition goes first across source families and reverses that order on alternate repeats. Follow the [version 1 journal format](acquisition-order.md) and retain every scheduled slot, including failures. Add `--schedule runs/joins-schedule.json RECORDED_SCHEDULE_DIGEST --journal runs/joins-journal.json` to `compare` to verify the recorded order, request digests, outcomes, identifiers and nonoverlapping UTC timestamps against the saved captures. The report records whether the optional local comparison was performed by including the `acquisition_order` section. Provider origin, journal timestamp authenticity and spending authorization require separate evidence.
+
 ## Threshold-fit sensitivity
 
 From the source checkout, run `python -m experiments.calibration_sensitivity --provider baseline --out runs/baseline-threshold-sensitivity.json` or select `--provider mock`. This offline diagnostic uses only the six public calibration families. It reports unthresholded decisions, the in-sample fit and score, and six leave-one-family-out refits. Every refit excludes all variants of the omitted family. The pooled result uses each omitted row once and divides counts by their respective denominators. Each fold reports its escalation support, so a fit with zero restricting families remains visible. A null threshold defers every case. Recall and rate are null for zero eligible cases.
