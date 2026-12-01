@@ -1,13 +1,13 @@
 import json
 import unittest
-from collections import defaultdict
 from copy import deepcopy
 from hashlib import sha256
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from aegvanta_bench.dataset import LABELS, digest, pilot_cases
+from aegvanta_bench.dataset import LABELS, TOPOLOGIES, allocation, digest
 from aegvanta_bench.providers import Baseline, Mock
+from experiments.custodian_export import encode_cases, rehearsal_cases
 from experiments.frozen_study import (
     check_plan,
     join_references,
@@ -21,31 +21,22 @@ from test_study_manifest import calibration_sources, settings_for
 
 
 def fixture_artifacts(profile, families):
-    groups = defaultdict(list)
-    for case in pilot_cases("development"):
-        groups[case.family].append(case)
-    templates = list(groups.values())
-    observations, references = [], []
-    for index in range(families):
-        family = "F-" + digest("scoring-fixture", profile, index)[:16]
-        for case in templates[index % len(templates)]:
-            key = "C-" + digest(family, case.variant)[:20]
-            observations.append(
-                {
-                    "case_id": key,
-                    "family": family,
-                    "variant": case.variant,
-                    "observation": case.observation,
-                }
-            )
-            references.append(
-                {"case_id": key, "label": case.label, "required_ids": case.required_ids}
-            )
+    return encode_cases(profile, rehearsal_cases(profile, families))
 
-    return tuple(
-        json.dumps({"version": 1, "profile": profile, "cases": rows}).encode()
-        for rows in (observations, references)
-    )
+
+def declared_fixture_families(profile, count):
+    families = dict.fromkeys(case.family for case in rehearsal_cases(profile, count))
+    return [
+        SimpleNamespace(
+            id=key,
+            logon=template.logon,
+            policy=template.policy,
+            topology=template.topology,
+        )
+        for key, template in zip(
+            families, allocation()["development"][:count], strict=True
+        )
+    ]
 
 
 def build_fixture(
@@ -339,16 +330,83 @@ class FrozenStudyTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "observation-only rubric"):
                     join_references(cohort, changed, recommitted)
 
+    def test_recommitted_families_cannot_mix_variants_or_reuse_event_ids(self):
+        manifest, _, raw, _ = build_fixture("openai")
+        rows = json.loads(raw)["cases"]
+        families = list(dict.fromkeys(row["family"] for row in rows))
+        complete = next(
+            row
+            for row in rows
+            if row["family"] == families[0] and row["variant"] == "complete"
+        )
+        reused = next(
+            event["id"]
+            for event in complete["observation"]["evidence"]
+            if event["source"] == "windows"
+            and event["win"]["system"]["eventID"] == 4624
+        )
+        for defect, message in (
+            ("mismatched_variant", "Matched family variants"),
+            ("cross_family_event", "shared across observation families"),
+        ):
+            with self.subTest(defect=defect):
+                data = json.loads(raw)
+                for row in data["cases"]:
+                    if row["family"] != families[1]:
+                        continue
+                    if (
+                        defect == "mismatched_variant"
+                        and row["variant"] != "misleading"
+                    ):
+                        continue
+                    event = next(
+                        e
+                        for e in row["observation"]["evidence"]
+                        if e["source"] == "windows"
+                        and e["win"]["system"]["eventID"] == 4624
+                    )
+                    event["id"] = reused
+                changed = json.dumps(data).encode()
+                manifest["settings"]["custody"]["observations_sha256"] = sha256(
+                    changed
+                ).hexdigest()
+                with self.assertRaisesRegex(ValueError, message):
+                    load_observations(changed, manifest)
+
+    def test_declared_families_bind_content_to_registered_topologies(self):
+        for profile in ("openai", "anthropic"):
+            with self.subTest(profile=profile):
+                manifest, _, raw, _ = build_fixture(
+                    profile, "provider_export", families=24
+                )
+                designs = declared_fixture_families(profile, 24)
+                self.assertEqual(
+                    {family.topology for family in designs}, set(range(len(TOPOLOGIES)))
+                )
+                with patch(
+                    "experiments.frozen_study.allocation",
+                    return_value={profile: designs},
+                ):
+                    self.assertEqual(len(load_observations(raw, manifest)), 72)
+                    designs[0].logon = 7 if designs[0].logon != 7 else 3
+                    with self.assertRaisesRegex(
+                        ValueError, "registered family logon and control"
+                    ):
+                        load_observations(raw, manifest)
+                    designs[:] = declared_fixture_families(profile, 24)
+                    designs[0].topology = (designs[0].topology + 1) % len(TOPOLOGIES)
+                    with self.assertRaisesRegex(
+                        ValueError, "registered family topology"
+                    ):
+                        load_observations(raw, manifest)
+
     def test_declared_provider_path_checks_allocation_and_reuse(self):
         manifest, calibration, raw, refs = build_fixture("openai", "provider_export")
         with self.assertRaisesRegex(
             ValueError, "registered provider family allocation"
         ):
             load_observations(raw, manifest)
-        identifiers = {row["family"] for row in json.loads(raw)["cases"]}
-        allocation_stub = {
-            "openai": [SimpleNamespace(id=family) for family in identifiers]
-        }
+        allocation_stub = {"openai": declared_fixture_families("openai", 2)}
         with patch("experiments.frozen_study.allocation", return_value=allocation_stub):
             cohort = load_observations(raw, manifest)
         cases = join_references(cohort, refs, manifest)

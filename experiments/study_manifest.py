@@ -59,6 +59,7 @@ COMPANION_SOURCES = (
     "claim_review.py",
     "custodian_export.py",
     "frozen_acquisition.py",
+    "frozen_families.py",
     "frozen_failure_comparison.py",
     "frozen_claim_review.py",
     "frozen_observations.py",

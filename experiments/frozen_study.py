@@ -13,6 +13,7 @@ from aegvanta_bench.metrics import paired_outcomes, summarize
 from aegvanta_bench.pilot_audit import read_evidence
 from aegvanta_bench.trials import DEFAULT_DRAWS, DEFAULT_SEED, cluster_intervals
 from experiments.calibration_sensitivity import decisions, summarize_selection
+from experiments.frozen_families import validate_families
 from experiments.frozen_observations import matches, validate_observation
 from experiments.offline_transcripts import (
     audit_capture_failures,
@@ -61,7 +62,7 @@ def committed_rows(raw, manifest, artifact):
 def load_observations(raw, manifest):
     variants = set(manifest["design"]["variants"])
     cohort = {}
-    families = defaultdict(set)
+    families = defaultdict(dict)
     for row in committed_rows(raw, manifest, "observations"):
         object_with_fields(row, {"case_id", "family", "variant", "observation"}, "case")
         case_id, family, variant = (
@@ -77,15 +78,17 @@ def load_observations(raw, manifest):
         ):
             raise ValueError("Invalid or duplicate case or family variant")
         validate_observation(row["observation"], variant)
-        families[family].add(variant)
+        families[family][variant] = row["observation"]
         cohort[case_id] = row
-    if not families or any(provided != variants for provided in families.values()):
+    if not families or any(group.keys() != variants for group in families.values()):
         raise ValueError("Every family must provide each registered variant")
 
     registered = allocation()
     profile = manifest["settings"]["profile"]
+    expected = None
     if manifest["settings"]["source_kind"] == "provider_export":
-        if set(families) != {family.id for family in registered[profile]}:
+        expected = {family.id: family for family in registered[profile]}
+        if families.keys() != expected.keys():
             raise ValueError(
                 "Observations differ from the registered provider family allocation"
             )
@@ -93,6 +96,7 @@ def load_observations(raw, manifest):
         raise ValueError(
             "Rehearsal families must be outside the registered benchmark allocations"
         )
+    validate_families(families, expected)
     return cohort
 
 
