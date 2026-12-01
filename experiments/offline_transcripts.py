@@ -266,6 +266,11 @@ def validate_transcript(plan, transcript):
 
 def normalize_capture(plan, capture, *, partition="development"):
     verify_plan(plan, partition=partition)
+    return normalize_capture_records(plan, capture)
+
+
+def normalize_capture_records(plan, capture):
+    """Decode saved bodies after the caller rebuilds and verifies the capture plan."""
     object_with_fields(capture, {"version", "plan_sha256", "records"}, "capture")
     if type(capture["version"]) is not int or capture["version"] != 1:
         raise ValueError("Unsupported capture version")

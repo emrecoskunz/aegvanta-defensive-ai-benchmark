@@ -1,0 +1,49 @@
+# Offline scoring for a frozen provider study
+
+The designated evaluator can score saved captures in a private workspace after the [study manifest](study-manifest.md) is verified. The source companion has an observation-only planning and normalization path and a separate scoring path that joins the reference file. The commands do not send requests, generate a held-out corpus, read a seed, post receipts or grant spending authorization.
+
+## Prepare the evaluator artifacts
+
+The custodian records SHA-256 over the exact bytes of two version 1 UTF-8 JSON documents. Both use the keys `version`, `profile` and `cases` at the top level. Their case arrays have different fields.
+
+| Private artifact | Fields in each case |
+| --- | --- |
+| Observations | `case_id`, `family`, `variant`, and the benchmark's `observation` object |
+| References | `case_id`, `label`, and `required_ids` as an array of local evidence IDs |
+
+Retain the exact bytes used to create the manifest commitments. For declared provider exports, the observation family IDs must match the registered allocation for that provider. Synthetic rehearsals use unregistered family IDs and stay labeled synthetic. Each family retains its complete, missing and misleading variants. The complete and misleading variants share the evidence list. The scoring join checks that the missing variant omits the applicable reference record and that every reference citation resolves within its own case.
+
+Keep observations, references, plans and raw captures private. Supply the public pilot calibration plan, normalized transcript and fit receipt for every registered arm when verifying the manifest. Store output in a private review location until authorized to disclose it.
+
+## Plan, normalize and score
+
+The example uses the two conditions of the OpenAI profile. For Anthropic, pass a calibration triplet and one plan and transcript pair for each condition of both models. Set `model` to the exact model ID in the manifest.
+
+```bash
+study=(
+  --manifest private/study-manifest.json
+  --settings private/study-settings.json
+  --observations private/observations.json
+  --calibration private/standard-cal-plan.json private/standard-cal-transcript.json private/standard-fit.json
+  --calibration private/grounded-cal-plan.json private/grounded-cal-transcript.json private/grounded-fit.json
+)
+python -m experiments.frozen_study plan "${study[@]}" \
+  --capture-id study-standard --model "$model" --condition standard \
+  --out private/standard-plan.json
+
+python -m experiments.frozen_study normalize "${study[@]}" \
+  --plan private/standard-plan.json --capture private/standard-provider-capture.json \
+  --out private/standard-transcript.json
+```
+
+Repeat those steps for the grounded condition with a distinct capture ID. The adapter constructs requests from observations alone. Each plan stores the exact request digest for every case, and the normalizer checks saved request bodies against that plan. Use the [saved capture format](offline-transcripts.md#import-an-existing-provider-export). Capture acquisition, authorization and proof of provider origin remain separate.
+
+```bash
+python -m experiments.frozen_study score "${study[@]}" \
+  --references private/references.json \
+  --arm private/standard-plan.json private/standard-transcript.json \
+  --arm private/grounded-plan.json private/grounded-transcript.json \
+  --out private/study-score.json
+```
+
+The scorer verifies the manifest and both artifact hashes, then requires one record for every planned case and repeat. It counts failures and malformed outputs in their denominators. It applies each cutoff from the pilot calibration receipt and reports coverage, selective risk, false benign closures and deferred escalations. Standard and grounded comparisons keep all variants and repeats together in each family bootstrap block. It reports counts and intervals without raw model outputs, evidence or case IDs. Review provider origin, custody and evidence semantics independently before interpreting a declared final result.

@@ -1,0 +1,236 @@
+import json
+import unittest
+from collections import defaultdict
+from copy import deepcopy
+from hashlib import sha256
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from aegvanta_bench.dataset import digest, pilot_cases
+from aegvanta_bench.providers import Baseline, Mock
+from experiments.frozen_study import (
+    check_plan,
+    join_references,
+    load_observations,
+    make_plan,
+    score_study,
+)
+from experiments.offline_transcripts import ADAPTERS, normalize_capture_records
+from experiments.study_manifest import build_manifest
+from test_study_manifest import calibration_sources, settings_for
+
+
+def fixture_artifacts(profile, families):
+    groups = defaultdict(list)
+    for case in pilot_cases("development"):
+        groups[case.family].append(case)
+    templates = list(groups.values())
+    observations, references = [], []
+    for index in range(families):
+        family = "F-" + digest("scoring-fixture", profile, index)[:16]
+        for case in templates[index % len(templates)]:
+            key = "C-" + digest(family, case.variant)[:20]
+            observations.append(
+                {
+                    "case_id": key,
+                    "family": family,
+                    "variant": case.variant,
+                    "observation": case.observation,
+                }
+            )
+            references.append(
+                {"case_id": key, "label": case.label, "required_ids": case.required_ids}
+            )
+
+    return tuple(
+        json.dumps({"version": 1, "profile": profile, "cases": rows}).encode()
+        for rows in (observations, references)
+    )
+
+
+def build_fixture(profile, kind="synthetic_fixture", families=2):
+    settings = settings_for(profile, kind)
+    observations, references = fixture_artifacts(profile, families)
+    settings["custody"]["observations_sha256"] = sha256(observations).hexdigest()
+    settings["custody"]["references_sha256"] = sha256(references).hexdigest()
+    sources = calibration_sources(settings)
+    return build_manifest(settings, sources), sources, observations, references
+
+
+def saved_capture(plan, cohort, predictor=None):
+    adapter = ADAPTERS[plan["provider"]]()
+    predictor = predictor or Baseline()
+    rows = []
+    for trial in range(1, plan["repeats"] + 1):
+        for case_id, case in cohort.items():
+            observation = case["observation"]
+            text = predictor.predict(observation, plan["condition"])
+            key = f"{plan['capture_id']}-{len(rows)}"
+            if plan["provider"] == "openai":
+                response = {
+                    "id": f"body-{key}",
+                    "model": plan["model"],
+                    "object": "response",
+                    "status": "completed",
+                    "output": [
+                        {
+                            "type": "message",
+                            "role": "assistant",
+                            "status": "completed",
+                            "content": [{"type": "output_text", "text": text}],
+                        }
+                    ],
+                }
+            else:
+                response = {
+                    "id": f"body-{key}",
+                    "model": plan["model"],
+                    "type": "message",
+                    "role": "assistant",
+                    "stop_reason": "end_turn",
+                    "content": [{"type": "text", "text": text}],
+                }
+            rows.append(
+                {
+                    "trial": trial,
+                    "case_id": case_id,
+                    "response": response,
+                    "request": adapter.request(
+                        plan["model"], observation, plan["condition"]
+                    ),
+                    "provider_request_id": f"request-{key}"
+                    if plan["source_kind"] == "provider_export"
+                    else None,
+                }
+            )
+    return {"version": 1, "plan_sha256": digest(plan), "records": rows}
+
+
+class FrozenStudyTests(unittest.TestCase):
+    def test_both_profiles_replay_saved_bodies_and_apply_only_the_previously_fit_policy(
+        self,
+    ):
+        for profile in ("openai", "anthropic"):
+            with self.subTest(profile=profile):
+                manifest, calibration, raw, refs = build_fixture(profile)
+                cohort = load_observations(raw, manifest)
+                cases = join_references(cohort, refs, manifest)
+                captures = []
+                for arm in manifest["calibration"]:
+                    model, condition = arm["model"], arm["condition"]
+                    plan = make_plan(
+                        manifest, cohort, f"{condition}-{model}", model, condition
+                    )
+                    check_plan(manifest, cohort, plan)
+                    capture = saved_capture(plan, cohort)
+                    if condition == "standard":
+                        failed = next(
+                            row
+                            for row in capture["records"]
+                            if cohort[row["case_id"]]["variant"] == "complete"
+                        )
+                        failed["response"] = None
+                        missing = next(
+                            row
+                            for row in capture["records"]
+                            if cohort[row["case_id"]]["variant"] == "missing"
+                        )
+                        response = missing["response"]
+                        blocks = (
+                            response["output"][0]["content"]
+                            if profile == "openai"
+                            else response["content"]
+                        )
+                        blocks[0]["text"] = Mock().predict(
+                            cohort[missing["case_id"]]["observation"], condition
+                        )
+                    captures.append((plan, normalize_capture_records(plan, capture)))
+                with (
+                    patch(
+                        "socket.socket", side_effect=AssertionError("network accessed")
+                    ),
+                    patch(
+                        "experiments.calibration_sensitivity.fit_threshold",
+                        side_effect=AssertionError("score refitted its cutoff"),
+                    ),
+                ):
+                    result = score_study(
+                        manifest, cohort, cases, reversed(captures), calibration
+                    )
+                self.assertEqual(result["analysis"], "synthetic_scoring_rehearsal")
+                self.assertFalse(result["provider_origin_verified"])
+                self.assertEqual(result["families_scored"], 2)
+                self.assertEqual(result["api_calls_this_command"], 0)
+                for outcomes in result["models"].values():
+                    left, right = (
+                        outcomes["arms"]["standard"],
+                        outcomes["arms"]["grounded"],
+                    )
+                    self.assertEqual(left["metrics"]["cases"], 18)
+                    self.assertEqual(left["failed_attempts"], 1)
+                    self.assertEqual(left["metrics"]["invalid_outputs"], 1)
+                    self.assertEqual(left["metrics"]["unsupported_claim_count"], 1)
+                    self.assertEqual(left["metrics"]["unknown_citations"], 0)
+                    self.assertEqual(right["metrics"]["accuracy"], 1)
+                    self.assertIsNone(right["selective_policy"]["threshold"])
+                    self.assertEqual(
+                        right["selective_policy"]["evaluation"]["accepted"], 0
+                    )
+                    pair = outcomes["comparison"]
+                    self.assertEqual(
+                        pair["complete_case_pairs"]["grounded_only_correct"], 1
+                    )
+                    self.assertAlmostEqual(
+                        pair["deltas"]["complete_case_accuracy"], 1 / 6
+                    )
+                self.assertNotIn(next(iter(cohort)), json.dumps(result))
+
+    def test_committed_bytes_and_matched_structure_are_checked(self):
+        manifest, _, raw, refs = build_fixture("openai")
+        with self.assertRaisesRegex(ValueError, "Observations bytes"):
+            load_observations(raw + b" ", manifest)
+        cut = json.loads(raw)
+        cut["cases"].pop()
+        changed = json.dumps(cut).encode()
+        changed_manifest = deepcopy(manifest)
+        changed_manifest["settings"]["custody"]["observations_sha256"] = sha256(
+            changed
+        ).hexdigest()
+        with self.assertRaisesRegex(ValueError, "each registered variant"):
+            load_observations(changed, changed_manifest)
+        cohort = load_observations(raw, manifest)
+        with self.assertRaisesRegex(ValueError, "References bytes"):
+            join_references(cohort, refs + b" ", manifest)
+        plan = make_plan(
+            manifest, cohort, "frozen", manifest["design"]["models"][0], "grounded"
+        )
+        plan["repeats"] += 1
+        with self.assertRaisesRegex(ValueError, "Capture plan differs"):
+            check_plan(manifest, cohort, plan)
+
+    def test_declared_provider_path_checks_allocation_and_reuse(self):
+        manifest, calibration, raw, refs = build_fixture("openai", "provider_export")
+        with self.assertRaisesRegex(
+            ValueError, "registered provider family allocation"
+        ):
+            load_observations(raw, manifest)
+        identifiers = {row["family"] for row in json.loads(raw)["cases"]}
+        allocation_stub = {
+            "openai": [SimpleNamespace(id=family) for family in identifiers]
+        }
+        with patch("experiments.frozen_study.allocation", return_value=allocation_stub):
+            cohort = load_observations(raw, manifest)
+        cases = join_references(cohort, refs, manifest)
+        plan = make_plan(
+            manifest, cohort, "study", manifest["design"]["models"][0], "standard"
+        )
+        saved = saved_capture(plan, cohort)
+        saved["records"][0]["provider_request_id"] = calibration[0][1]["records"][0][
+            "provider_request_id"
+        ]
+        transcript = normalize_capture_records(plan, saved)
+        with self.assertRaisesRegex(ValueError, "request ID is reused"):
+            score_study(manifest, cohort, cases, [(plan, transcript)], calibration)
+        ordinary = normalize_capture_records(plan, saved_capture(plan, cohort))
+        with self.assertRaisesRegex(ValueError, "every registered study arm"):
+            score_study(manifest, cohort, cases, [(plan, ordinary)], calibration)

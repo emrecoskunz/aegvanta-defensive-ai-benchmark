@@ -44,3 +44,5 @@ python -m experiments.study_manifest check-separation --openai private/openai-ma
 ```
 
 The separation check compares commitments and cannot establish that the underlying datasets are disjoint. Independently verify custody, provider origin, reviewer independence, timestamps and funding in the study register. The manifest records execution authorization as false. Keep synthetic rehearsals separate from provider exports. No model call or held-out data access occurs during preflight.
+
+The designated private evaluator can use the same verified manifest for [offline scoring of saved study captures](frozen-scoring.md).

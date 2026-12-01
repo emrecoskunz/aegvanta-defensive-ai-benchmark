@@ -38,7 +38,9 @@ GUIDES = ("docs/annotation.md", "docs/claim-review.md")
 COMPANION_SOURCES = (
     "calibration_sensitivity.py",
     "capture_calibration.py",
+    "frozen_study.py",
     "offline_transcripts.py",
+    "paired_comparison.py",
     "provider_capture.py",
     "study_budget.py",
     "study_manifest.py",
