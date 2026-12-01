@@ -68,6 +68,10 @@ class FrozenFailureComparisonTests(unittest.TestCase):
                 self.assertEqual(report["source_kind"], "synthetic_fixture")
                 self.assertEqual(report["api_calls_this_command"], 0)
                 self.assertFalse(report["provider_origin_verified"])
+                self.assertEqual(
+                    report["distinct_saved_response_body_count"],
+                    35 * len(report["models"]),
+                )
                 for model in report["models"].values():
                     comparison = model["comparison"]
                     pairs = comparison["pairs_by_endpoint"]
@@ -123,3 +127,29 @@ class FrozenFailureComparisonTests(unittest.TestCase):
             path.write_bytes(path.read_bytes() + b" ")
             with self.assertRaisesRegex(ValueError, "recorded SHA-256"):
                 report_study(manifest, cohort, captures, calibration)
+
+    def test_same_saved_response_body_id_cannot_count_in_multiple_arms(self):
+        for profile in ("openai", "anthropic"):
+            with self.subTest(profile=profile), TemporaryDirectory() as directory:
+                manifest, cohort, captures, calibration = fixture_comparison(
+                    directory, profile
+                )
+                first_capture = json.loads(captures[0][2].read_bytes())
+                body_id = next(
+                    row["response"]["id"]
+                    for row in first_capture["records"]
+                    if row["response"] is not None
+                )
+                plan, transcript, path, _ = captures[-1]
+                other_capture = json.loads(path.read_bytes())
+                other_body = next(
+                    row["response"]
+                    for row in other_capture["records"]
+                    if row["response"] is not None
+                )
+                other_body["id"] = body_id
+                raw = canonical(other_capture)
+                path.write_bytes(raw)
+                captures[-1] = (plan, transcript, path, sha256(raw).hexdigest())
+                with self.assertRaisesRegex(ValueError, "response body ID is reused"):
+                    report_study(manifest, cohort, captures, calibration)

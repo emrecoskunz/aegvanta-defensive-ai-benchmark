@@ -44,7 +44,7 @@ Use [frozen acquisition preparation](frozen-acquisition.md) to materialize the e
 
 To report acquisition failures separately from decision-quality errors, run `python -m experiments.frozen_study failure-counts` with the same study, arm plan and capture arguments. Add `--capture-sha256` with the separately recorded raw file digest and `--transcript` with the normalized arm transcript. This observation-only command reports the supported [terminal metadata categories](offline-transcripts.md#audit-reported-failure-reasons), including provider-declared output-token truncation.
 
-Compare acquisition failures across the matched prompt conditions with the same `study` arguments. Supply one plan, transcript, raw capture and separately recorded raw SHA-256 for every registered model and condition.
+Compare acquisition failures across the matched prompt conditions with the same `study` arguments. Supply one plan, transcript, raw capture and separately recorded raw SHA-256 for every registered model and condition. Saved response body IDs must be unique across all included main arms.
 
 ```bash
 python -m experiments.frozen_failure_comparison "${study[@]}" \

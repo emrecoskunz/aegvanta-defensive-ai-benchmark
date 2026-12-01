@@ -77,12 +77,16 @@ def report_study(manifest, cohort, captures, calibration):
         ((plan, transcript) for plan, transcript, _, _ in captures),
         calibration,
     )
-    details = {
-        (plan["model"], plan["condition"]): capture_failure_details(
+    details = {}
+    seen_responses = set()
+    for plan, transcript, raw_path, raw_sha256 in captures:
+        report, failed_slots, response_ids = capture_failure_details(
             plan, read_json_bytes(raw_path), raw_sha256, transcript
         )
-        for plan, transcript, raw_path, raw_sha256 in captures
-    }
+        if not seen_responses.isdisjoint(response_ids):
+            raise ValueError("A saved response body ID is reused across study arms")
+        seen_responses.update(response_ids)
+        details[plan["model"], plan["condition"]] = report, failed_slots
     models = {}
     for model in manifest["design"]["models"]:
         standard_report, standard = details[model, "standard"]
@@ -101,6 +105,7 @@ def report_study(manifest, cohort, captures, calibration):
         "provider": settings["profile"],
         "study_manifest_sha256": manifest["manifest_sha256"],
         "family_count": len({case["family"] for case in cohort.values()}),
+        "distinct_saved_response_body_count": len(seen_responses),
         "delta_direction": "grounded_minus_standard",
         "interval": INTERVAL,
         "models": models,

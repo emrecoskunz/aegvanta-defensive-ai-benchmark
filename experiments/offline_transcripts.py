@@ -375,7 +375,7 @@ def normalize_capture_records(plan, capture):
 
 
 def capture_failure_details(plan, raw, capture_sha256, transcript):
-    """Return the aggregate audit and its private map of failed slots."""
+    """Return the aggregate audit, private failure slots and saved response IDs."""
     if sha256(raw).hexdigest() != capture_sha256:
         raise ValueError("Capture file differs from its recorded SHA-256")
     capture = decode_json(raw)
@@ -418,11 +418,16 @@ def capture_failure_details(plan, raw, capture_sha256, transcript):
         "provider_origin_verified": False,
         "api_calls_this_command": 0,
     }
-    return report, failed_slots
+    response_ids = {
+        row["response"]["id"]
+        for row in capture["records"]
+        if row["response"] is not None
+    }
+    return report, failed_slots, response_ids
 
 
 def audit_capture_failures(plan, raw, capture_sha256, transcript):
-    report, _ = capture_failure_details(plan, raw, capture_sha256, transcript)
+    report, _, _ = capture_failure_details(plan, raw, capture_sha256, transcript)
     return report
 
 
