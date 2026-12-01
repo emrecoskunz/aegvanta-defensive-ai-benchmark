@@ -3,12 +3,13 @@
 import argparse
 import json
 from datetime import date
-from decimal import Context, Decimal, Inexact, InvalidOperation, localcontext
+from decimal import Decimal
 from importlib.resources import files
 
 from aegvanta_bench.__main__ import write_json
 from aegvanta_bench.dataset import CONFIG, digest
 from aegvanta_bench.providers import PROMPTS
+from aegvanta_bench.usage_amounts import exact_costs, nonnegative_decimal
 from experiments.offline_transcripts import MAX_REPEATS, object_with_fields, read_json
 
 MODEL_COST_FIELDS = {
@@ -20,51 +21,12 @@ MODEL_COST_FIELDS = {
     "rates_url",
     "rates_as_of",
 }
-MAX_COST_PRECISION = 4096
 
 
 def nonnegative_integer(value):
     if type(value) is not int or value < 0:
         raise ValueError("Token limits and retry reserves must be nonnegative integers")
     return value
-
-
-def nonnegative_decimal(value):
-    if type(value) not in (str, int):
-        raise ValueError("USD amounts must be decimal strings or integers")
-    try:
-        amount = Decimal(value)
-    except InvalidOperation as error:
-        raise ValueError("Invalid USD amount") from error
-    if not amount.is_finite() or amount < 0:
-        raise ValueError("USD amounts must be finite and nonnegative")
-    return amount
-
-
-def exact_costs(terms_by_model, *, denominator=1_000_000):
-    terms = [
-        (tokens, rate)
-        for model_terms in terms_by_model.values()
-        for tokens, rate in model_terms
-    ]
-    if not terms:
-        return dict.fromkeys(terms_by_model, Decimal(0)), Decimal(0)
-
-    lowest_place = min(rate.as_tuple().exponent for _, rate in terms)
-    highest_place = max(
-        tokens.adjusted() + rate.adjusted() + 1 for tokens, rate in terms
-    )
-    # Allow for the product and for carries when summing all rates.
-    precision = highest_place - lowest_place + len(str(len(terms))) + 1
-    with localcontext(Context(prec=min(precision, MAX_COST_PRECISION))) as context:
-        # An amount that cannot be calculated exactly must not qualify for spending.
-        context.traps[Inexact] = True
-        amounts = {
-            model: sum((tokens * rate for tokens, rate in model_terms), Decimal(0))
-            / Decimal(denominator)
-            for model, model_terms in terms_by_model.items()
-        }
-        return amounts, sum(amounts.values(), Decimal(0))
 
 
 def estimate_cost(

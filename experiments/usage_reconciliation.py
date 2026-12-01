@@ -8,14 +8,14 @@ from pathlib import Path
 
 from aegvanta_bench.__main__ import write_json
 from aegvanta_bench.dataset import digest
-from aegvanta_bench.ledger import FUNDING
-from experiments.ledger_integrity import decode_receipt, match_recorded_amount
+from aegvanta_bench.ledger import FUNDING, decode_receipt
+from aegvanta_bench.usage_amounts import exact_costs
+from experiments.ledger_integrity import match_recorded_amount
 from experiments.offline_transcripts import (
     read_json,
     validate_transcript,
     verify_plan,
 )
-from experiments.study_budget import exact_costs
 
 QUERY_BATCH = 500
 

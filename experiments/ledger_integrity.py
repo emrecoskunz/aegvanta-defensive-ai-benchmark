@@ -5,59 +5,21 @@ import json
 import sqlite3
 from collections import Counter, defaultdict
 from contextlib import closing
-from decimal import Decimal
 from pathlib import Path
 
-from aegvanta_bench.ledger import FUNDING
-from experiments.study_budget import exact_costs, nonnegative_decimal
+from aegvanta_bench.ledger import FUNDING, decode_receipt
+from aegvanta_bench.usage_amounts import nonnegative_decimal, receipt_cost
 
 
 def nonempty_text(value):
     return isinstance(value, str) and bool(value.strip())
 
 
-def decode_receipt(payload):
-    def unique_fields(pairs):
-        fields = dict(pairs)
-        if len(fields) != len(pairs):
-            raise ValueError("Duplicate receipt field")
-        return fields
-
-    def invalid_constant(_):
-        raise ValueError("Nonfinite receipt value")
-
-    # An imported JSON number must retain the digits its author stored.
-    return json.loads(
-        payload,
-        parse_float=Decimal,
-        object_pairs_hook=unique_fields,
-        parse_constant=invalid_constant,
-    )
-
-
-def recompute_cost(lines):
-    if not isinstance(lines, list) or not lines:
-        raise ValueError("Missing usage line items")
-    kinds = set()
-    terms = []
-    for item in lines:
-        kind, tokens = item["kind"], item["tokens"]
-        if not nonempty_text(kind) or kind in kinds:
-            raise ValueError("Invalid or duplicate usage bucket")
-        if type(tokens) is not int or tokens < 0:
-            raise ValueError("Invalid token count")
-        rate = nonnegative_decimal(str(item["usd_per_million"]))
-        terms.append((Decimal(tokens), rate))
-        kinds.add(kind)
-    _, total = exact_costs({"receipt": terms})
-    return total
-
-
 def match_recorded_amount(estimate, receipt):
     if not nonempty_text(receipt.get("pricing_reference")):
         return "invalid_receipt", None
     try:
-        calculated = recompute_cost(receipt["line_items"])
+        calculated = receipt_cost(receipt["line_items"])
     except (ArithmeticError, KeyError, RecursionError, TypeError, ValueError):
         return "invalid_receipt", None
     try:

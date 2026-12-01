@@ -6,6 +6,7 @@ import sys
 import tempfile
 import unittest
 from contextlib import closing
+from decimal import Decimal, localcontext
 from pathlib import Path
 
 from aegvanta_bench.ledger import record_usage
@@ -51,6 +52,25 @@ class LedgerIntegrityTests(unittest.TestCase):
         for database in databases:
             arguments.extend(("--database", str(database)))
         return subprocess.run(arguments, capture_output=True, text=True, check=False)
+
+    def meter(self, payload):
+        source = self.folder / "receipt.json"
+        source.write_text(payload, encoding="utf-8")
+        return subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "aegvanta_bench",
+                "meter",
+                "--receipt",
+                str(source),
+                "--database",
+                str(self.first),
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
 
     def test_valid_legacy_receipts_and_separate_provider_namespaces(self):
         record_usage(self.first, receipt("identical-request-string"))
@@ -156,3 +176,57 @@ class LedgerIntegrityTests(unittest.TestCase):
         report = audit_ledgers([self.first])
         self.assertEqual(report["row_outcomes"], {"amount_mismatch": 1, "matched": 1})
         self.assertFalse(report["passed"])
+
+    def test_meter_preserves_json_numbers_and_replays_legacy_receipts(self):
+        legacy = receipt("legacy")
+        record_usage(self.first, legacy)
+        before = sha256(self.first)
+        result = self.meter(json.dumps(legacy))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(sha256(self.first), before)
+        precise = receipt("precise")
+        precise["line_items"] = [
+            {"kind": "input", "tokens": 1_000_000, "usd_per_million": 0}
+        ]
+        rate = "0.123456789012345678"
+        payload = json.dumps(precise).replace(
+            '"usd_per_million": 0', f'"usd_per_million": {rate}'
+        )
+        result = self.meter(payload)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(rate, result.stdout)
+        before = sha256(self.first)
+        result = self.meter(payload)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(sha256(self.first), before)
+        self.assertEqual(audit_ledgers([self.first])["row_outcomes"], {"matched": 2})
+
+    def test_meter_sums_exactly_and_rejects_an_altered_stored_amount(self):
+        entry = receipt("multiple-rates")
+        entry["line_items"] = [
+            {"kind": "input", "tokens": 1, "usd_per_million": "1e6"},
+            {"kind": "output", "tokens": 1, "usd_per_million": "1e-22"},
+        ]
+        with localcontext() as context:
+            context.prec = 4
+            total = record_usage(self.first, entry)
+        self.assertEqual(total, Decimal("1.0000000000000000000000000001"))
+        self.assertTrue(audit_ledgers([self.first])["passed"])
+        with closing(sqlite3.connect(self.first)) as db, db:
+            db.execute("UPDATE usage SET usd_estimate='1.00'")
+        before = sha256(self.first)
+        result = self.meter(json.dumps(entry))
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("different gross estimate", result.stderr)
+        self.assertEqual(sha256(self.first), before)
+
+    def test_meter_rejects_duplicate_fields_and_amounts_that_cannot_be_exact(self):
+        entry = receipt("beyond-precision")
+        duplicate = json.dumps(entry).replace(
+            '"request_id":', '"request_id":"also", "request_id":'
+        )
+        self.assertEqual(self.meter(duplicate).returncode, 2)
+        self.assertFalse(self.first.exists())
+        entry["line_items"][0]["usd_per_million"] = "1e-5000"
+        self.assertEqual(self.meter(json.dumps(entry)).returncode, 2)
+        self.assertFalse(self.first.exists())

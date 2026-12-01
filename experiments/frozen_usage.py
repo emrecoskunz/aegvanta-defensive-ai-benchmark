@@ -9,6 +9,7 @@ from hashlib import sha256
 from aegvanta_bench.__main__ import write_json
 from aegvanta_bench.dataset import digest
 from aegvanta_bench.ledger import FUNDING
+from aegvanta_bench.usage_amounts import exact_costs
 from experiments.frozen_study import request_ids, verify_captures
 from experiments.offline_transcripts import (
     decode_json,
@@ -16,7 +17,6 @@ from experiments.offline_transcripts import (
     read_json,
     read_json_bytes,
 )
-from experiments.study_budget import exact_costs
 from experiments.study_manifest import verify_manifest
 from experiments.usage_reconciliation import fetch_receipts, match_receipt
 

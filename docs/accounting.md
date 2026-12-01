@@ -2,13 +2,13 @@
 
 Every offline run writes zero remote calls, tokens and API spend and leaves its funding program empty. OpenAI and Anthropic have separate study registers. Program submissions and approval evidence belong in the private program workspace. Do not put credentials or applicant contact details into the benchmark.
 
-The local `meter` command imports an existing provider metering receipt. It cannot issue a model call, purchase credits or verify an award. Use one shared SQLite file for all programs. The primary key is the provider and request ID. An identical retry is idempotent and a conflicting attribution is rejected in the same transaction.
+The local `meter` command imports an existing provider metering receipt. It cannot issue a model call, purchase credits or verify an award. Use one shared SQLite file for all programs. The primary key is the provider and request ID. A matching retry is idempotent. A conflicting attribution, receipt or stored estimate is rejected in the same transaction.
 
 ```sh
 python -m aegvanta_bench meter --database private/usage.sqlite --receipt private/receipt.json
 ```
 
-Create the private parent directory before use. Supply the provider, request ID, model, matching experiment, one funding program, a dated pricing reference and disjoint token buckets. Separate cached input, regular input, cache writes and output if the provider prices them differently. The estimator sums tokens times USD per million divided by one million using decimal arithmetic. Keep invoice adjustments and awarded credit balances separately. The estimated usage value is a gross price estimate before credits.
+Create the private parent directory before use. Supply the provider, request ID, model, matching experiment, one funding program, a dated pricing reference and disjoint token buckets. Separate cached input, regular input, cache writes and output if the provider prices them differently. The estimator sums tokens times USD per million divided by one million using exact decimal arithmetic. Prefer decimal strings for prices. The command also accepts JSON numbers and stores rates that require extra digits as exact decimal strings. If exact arithmetic exceeds the supported range, the import fails before opening the database. Keep invoice adjustments and awarded credit balances separately. The estimated usage value is a gross price estimate before credits.
 
 Example receipt structure using intentionally fictitious unit-test values:
 
@@ -46,6 +46,10 @@ audit exits with status 1. Use a new report path for each audit. An empty ledger
 can pass with zero rows. The audit covers only the supplied files and cannot
 authenticate providers, verify approved rates or reconcile invoices.
 
+An old rounded row may fail an audit or an identical re-import. Retain the
+original record and reconcile it to its saved receipt and invoice before relying
+on its amount.
+
 ## Reconcile a saved development capture
 
 From the source checkout, use the same validated plan and [normalized transcript](offline-transcripts.md) that enter evaluation. Reconcile one capture and its declared funding program at a time.
@@ -78,6 +82,6 @@ python -m experiments.frozen_usage \
 
 The audit requires declared provider exports and rejects request IDs reused across calibration and study captures. It reads one SQLite snapshot and applies the same amount and attribution tests as development reconciliation. Gross estimates are added without intermediate rounding. The report gives separate calibration and study subtotals, including matching receipts from failed slots. The complete planned-slot total is null until every planned slot has a verified local match. The report omits provider request IDs, original case IDs and raw receipts.
 
-The arithmetic validator is part of the frozen companion-source digest. Reproduce an earlier manifest at its declared evaluator revision. Use the current source to prepare and freeze any subsequent study.
+The arithmetic validator is covered by the evaluator protocol and frozen companion-source digests. Reproduce an earlier manifest at its declared evaluator revision. Use the current source to prepare and freeze any subsequent study.
 
 The scope covers only request IDs captured for planned slots. Reconcile earlier retries, exploratory calls, provider discounts and adjustments with their own privately retained records and invoice review. The audit does not authenticate the score's author, grant spending permission, or verify billing.
