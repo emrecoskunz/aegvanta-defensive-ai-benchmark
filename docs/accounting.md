@@ -26,6 +26,25 @@ Example receipt structure using intentionally fictitious unit-test values:
 
 The OpenAI funding identifiers are `openai_codex_fund`, `openai_cybersecurity_grant` and `openai_codex_oss`. Only one may be recorded for a given OpenAI request. No actual study receipt exists at this checkpoint.
 
+## Check ledger integrity
+
+Run the integrity check before relying on reconciled cost estimates. The command
+opens each supplied database read-only, recomputes gross estimates from saved
+token buckets and tariffs using exact decimal arithmetic, and detects repeated
+provider request IDs within and across the supplied files. For migration checks,
+use stable, complete SQLite snapshots, because files are read in separate
+transactions.
+
+```sh
+python -m experiments.ledger_integrity --database private/usage.sqlite --out private/ledger-integrity.json
+```
+
+For a cross-file audit, repeat `--database` with each distinct file. The report
+gives aggregate counts and omits receipts, prices and request IDs. A failed
+audit exits with status 1. Use a new report path for each audit. An empty ledger
+can pass with zero rows. The audit covers only the supplied files and cannot
+authenticate providers, verify approved rates or reconcile invoices.
+
 ## Reconcile a saved development capture
 
 From the source checkout, use the same validated plan and [normalized transcript](offline-transcripts.md) that enter evaluation. Reconcile one capture and its declared funding program at a time.
