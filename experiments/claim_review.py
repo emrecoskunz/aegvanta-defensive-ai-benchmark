@@ -29,11 +29,8 @@ from experiments.offline_transcripts import (
 BINARY = ("supported", "unsupported")
 
 
-def prepare(plan, transcript, trial):
-    verify_plan(plan)
-    outcomes, _, _ = validate_transcript(plan, transcript)
-    if type(trial) is not int or not 1 <= trial <= plan["repeats"]:
-        raise ValueError("Trial must be in the saved plan")
+def build_claim_packet(cases, transcript, outcomes, trial, project=None):
+    """Blind selected observations and claims from an already validated transcript."""
     secret = secrets.token_bytes(32)
 
     def alias(*parts):
@@ -44,9 +41,9 @@ def prepare(plan, transcript, trial):
     states = {
         (row["trial"], row["case_id"]): row["status"] for row in transcript["records"]
     }
-    for case in pilot_cases("development"):
+    for case_id, family, observation in cases:
         counts["planned"] += 1
-        slot = trial, case.case_id
+        slot = trial, case_id
         if states[slot] == "failed":
             counts["failed"] += 1
             continue
@@ -56,14 +53,14 @@ def prepare(plan, transcript, trial):
             counts["invalid_prediction"] += 1
             continue
         counts["valid_prediction"] += 1
-        observation = case.observation
-        cid = alias("case", case.case_id)
+        cid = alias("case", case_id)
         refs = {
             event["id"]: "E-" + alias(cid, "evidence", event["id"])
             for event in observation["evidence"]
         }
         delta = timedelta(minutes=int(alias(cid, "time")[:6], 16))
-        blinded = mask(observation, refs, delta, partial(alias, cid))
+        visible = observation if project is None else project(observation)
+        blinded = mask(visible, refs, delta, partial(alias, cid))
         blinded.pop("unverified_handoff", None)
         blinded["evidence"].sort(key=lambda event: alias("order", event["id"]))
         observations[cid] = blinded
@@ -82,14 +79,27 @@ def prepare(plan, transcript, trial):
                 }
             )
             references[item] = {
-                "case_id": case.case_id,
-                "family": case.family,
+                "case_id": case_id,
+                "family": family,
                 "claim_index": index,
                 "citations_resolved": all(ref in refs for ref in cited),
                 "machine_supported": supports(claim, observation),
             }
     items.sort(key=lambda row: alias("order", row["item"]))
     packet = {"version": 1, "observations": observations, "items": items}
+    return packet, counts, references
+
+
+def prepare(plan, transcript, trial):
+    verify_plan(plan)
+    outcomes, _, _ = validate_transcript(plan, transcript)
+    if type(trial) is not int or not 1 <= trial <= plan["repeats"]:
+        raise ValueError("Trial must be in the saved plan")
+    cases = (
+        (case.case_id, case.family, case.observation)
+        for case in pilot_cases("development")
+    )
+    packet, counts, references = build_claim_packet(cases, transcript, outcomes, trial)
     custody = {
         "version": 1,
         "partition": plan["partition"],
@@ -104,10 +114,7 @@ def prepare(plan, transcript, trial):
     return packet, custody
 
 
-def issue(plan, transcript, trial, dest):
-    packet, custody = prepare(plan, transcript, trial)
-    root = Path(dest)
-    root.mkdir(parents=True, exist_ok=False)
+def write_packet_files(root, packet):
     write_json(root / "packet.json", packet)
     write_json(
         root / "blank.json",
@@ -116,9 +123,14 @@ def issue(plan, transcript, trial, dest):
             for row in packet["items"]
         ],
     )
-    custody["packet_file_sha256"] = sha256(
-        (root / "packet.json").read_bytes()
-    ).hexdigest()
+    return sha256((root / "packet.json").read_bytes()).hexdigest()
+
+
+def issue(plan, transcript, trial, dest):
+    packet, custody = prepare(plan, transcript, trial)
+    root = Path(dest)
+    root.mkdir(parents=True, exist_ok=False)
+    custody["packet_file_sha256"] = write_packet_files(root, packet)
     write_json(root / "custodian.json", custody)
 
 
@@ -150,6 +162,9 @@ def comparison(
     packet_sha256,
     custody_sha256,
     source,
+    *,
+    partition="pilot/development",
+    binding_fields=(),
 ):
     if source not in REVIEW_SOURCES:
         raise ValueError("Unknown review source")
@@ -175,11 +190,13 @@ def comparison(
     packet = decode_json(contents["packet"])
     references = custody["references"]
     if (
-        packet["version"] != 1
+        type(packet["version"]) is not int
+        or packet["version"] != 1
+        or type(custody["version"]) is not int
         or custody["version"] != 1
-        or custody["partition"] != "pilot/development"
+        or custody["partition"] != partition
     ):
-        raise ValueError("Use a v1 development claim review")
+        raise ValueError("Use a v1 claim review for the expected partition")
     assigned = {item["item"]: item["predicate"] for item in packet["items"]}
     if len(assigned) != len(packet["items"]) or assigned.keys() != references.keys():
         raise ValueError("Packet and custodian items do not match")
@@ -199,6 +216,7 @@ def comparison(
         "trial": custody["trial"],
         "plan_sha256": custody["plan_sha256"],
         "transcript_sha256": custody["transcript_sha256"],
+        **{field: custody[field] for field in binding_fields},
         "file_sha256": file_digests,
         "response_counts": counts,
         "claim_count": count,

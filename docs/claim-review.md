@@ -1,6 +1,6 @@
 # Blinded review of individual assertions
 
-Use this companion to check whether reviewers and the deterministic validator agree that the citations establish each structured assertion. It runs offline against a validated development transcript. It complements the case-level [decision review](annotation.md), where reviewers decide how to triage a case.
+Use this companion to check whether reviewers and the deterministic validator agree that the citations establish each structured assertion. Both the development and frozen study paths run offline. Claim review complements the case-level [decision review](annotation.md), where reviewers decide how to triage a case.
 
 ## Coordinator
 
@@ -31,3 +31,38 @@ python -m experiments.claim_review compare --packet private/claims-01/packet.jso
 Use `--source synthetic_fixture` for scripted tests, regardless of transcript provenance. The report preserves transcript and rating provenance separately. Declared human provenance still requires verification through the private study record. The report provides the three-way reviewer cross-tabulation and binary cross-tabulations of the validator against each reviewer, with raw agreement and kappa. For the binary tables, contradicted and unestablished both mean unsupported; rows are the validator and columns are the reviewer. The three-way table uses the first reviewer for rows. Inspect disagreements using the original files, document the adjudication separately and preserve both original judgments.
 
 Resolved citation IDs, semantic support and model decision correctness answer distinct questions. Report valid, invalid and failed response counts together with assertion counts. The assertion-level tables are descriptive and weight claims equally. Claims in the same response or family are correlated, so these counts cannot be read as independent sample sizes. This tool handles the finite schema vocabulary. It supplies no evidence about free-form claims or real-model performance until such responses are collected under an authorized protocol.
+
+## Blinded review for a frozen study
+
+Before acquisition, record the exact bytes of a version 1 review plan and put their SHA-256 in `semantic_review_plan_sha256` when building the [provider study manifest](study-manifest.md). This example selects 12 families and the first trial.
+
+```json
+{"version": 1, "trial": 1, "families": 12, "sampling_seed": 604}
+```
+
+The selector ranks family IDs deterministically from this sampling seed, independently of responses and labels. The same selected families, all their variants and one prespecified trial are used in every registered arm. Set `families` to the size of the registered cohort to review all families. The review sampling seed controls only selection and is separate from the data-generation seed.
+
+Use the `study` arguments from [offline scoring](frozen-scoring.md#plan-normalize-and-score) and supply one plan and normalized transcript per registered arm. The reviewer path does not take the answer key. The example shows both arms of one model.
+
+```bash
+python -m experiments.frozen_claim_review issue "${study[@]}" \
+  --review-plan private/semantic-review-plan.json \
+  --arm private/standard-plan.json private/standard-transcript.json \
+  --arm private/grounded-plan.json private/grounded-transcript.json \
+  --private-directory private/study-review
+```
+
+The issuer checks the committed selection and validates every capture before writing files. It pools items across arms, randomly remaps identifiers and timestamps, and projects evidence to the typed fields used in the rubric. Model identities, conditions, free text, automated judgments and arm mappings remain outside the reviewer packet. Related observations may still have recognizable structures. Remapping reduces accidental linkage without establishing perfect blinding.
+
+After the issuance receipt exists, give each authorized reviewer a separate copy of the two files under `reviewer/` and this guide. Keep the `custody/` directory private. Record the two completed rating files separately before either reviewer sees the other's work. Use the receipt's file digests for comparison.
+
+```bash
+python -m experiments.frozen_claim_review compare \
+  --packet private/study-review/reviewer/packet.json \
+  --custodian private/study-review/custody/custodian.json \
+  --first private/rater-a.json --second private/rater-b.json \
+  --packet-sha256 RECORDED_PACKET_SHA256 --custodian-sha256 RECORDED_CUSTODIAN_SHA256 \
+  --source declared_human --out private/study-agreement.json
+```
+
+Use `synthetic_fixture` for scripted ratings. The private report links the pooled agreement to the exact study manifest and review plan. Failed and malformed slots remain in its response counts. Reviewer identity, independence, custody and provider origin need independent evidence.

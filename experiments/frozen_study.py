@@ -219,8 +219,8 @@ def request_ids(transcript):
     }
 
 
-def score_arm(cases, plan, transcript, threshold):
-    raw, declared, failed = validate_transcript(plan, transcript)
+def score_arm(cases, plan, transcript, threshold, validated):
+    raw, declared, failed = validated
     trials = [
         [adjudicate(case, raw[trial, case.case_id]) for case in cases]
         for trial in range(1, plan["repeats"] + 1)
@@ -242,25 +242,18 @@ def score_arm(cases, plan, transcript, threshold):
     }
 
 
-def score_study(manifest, cohort, cases, captures, calibration):
-    if manifest["metrics"]["interval"] != INTERVAL:
-        raise ValueError("Interval implementation differs from the registered study")
+def check_captures(manifest, cohort, captures, calibration):
     design = manifest["design"]
     expected = set(product(design["models"], design["conditions"]))
-    cutoffs = {
-        (row["model"], row["condition"]): row["threshold"]
-        for row in manifest["calibration"]
-    }
     seen_captures = {plan["capture_id"] for plan, _, _ in calibration}
     seen_requests = set().union(*(request_ids(t) for _, t, _ in calibration))
-    results = {}
+    checked = {}
     for plan, transcript in captures:
         check_plan(manifest, cohort, plan)
         arm = (plan["model"], plan["condition"])
-        if arm in results or plan["capture_id"] in seen_captures:
+        if arm in checked or plan["capture_id"] in seen_captures:
             raise ValueError("Duplicate study arm or reused capture ID")
-        # Validate each transcript before using its request IDs.
-        results[arm] = score_arm(cases, plan, transcript, cutoffs[arm])
+        validated = validate_transcript(plan, transcript)
         identifiers = request_ids(transcript)
         if seen_requests & identifiers:
             raise ValueError(
@@ -268,10 +261,27 @@ def score_study(manifest, cohort, cases, captures, calibration):
             )
         seen_requests.update(identifiers)
         seen_captures.add(plan["capture_id"])
-    if set(results) != expected:
+        checked[arm] = (plan, transcript, validated)
+    if set(checked) != expected:
         raise ValueError(
             "Supply one complete captured run for every registered study arm"
         )
+    return checked
+
+
+def score_study(manifest, cohort, cases, captures, calibration):
+    if manifest["metrics"]["interval"] != INTERVAL:
+        raise ValueError("Interval implementation differs from the registered study")
+    design = manifest["design"]
+    cutoffs = {
+        (row["model"], row["condition"]): row["threshold"]
+        for row in manifest["calibration"]
+    }
+    checked = check_captures(manifest, cohort, captures, calibration)
+    results = {
+        arm: score_arm(cases, plan, transcript, cutoffs[arm], validated)
+        for arm, (plan, transcript, validated) in checked.items()
+    }
 
     models = {}
     for model in design["models"]:

@@ -47,3 +47,5 @@ python -m experiments.frozen_study score "${study[@]}" \
 ```
 
 The scorer verifies the manifest and both artifact hashes, then requires one record for every planned case and repeat. It counts failures and malformed outputs in their denominators. It applies each cutoff from the pilot calibration receipt and reports coverage, selective risk, false benign closures and deferred escalations. Standard and grounded comparisons keep all variants and repeats together in each family bootstrap block. It reports counts and intervals without raw model outputs, evidence or case IDs. Review provider origin, custody and evidence semantics independently before interpreting a declared final result.
+
+The [blinded semantic review](claim-review.md#blinded-review-for-a-frozen-study) uses a committed family sample and the saved captures. It runs with observations and leaves the reference answers in private custody.
