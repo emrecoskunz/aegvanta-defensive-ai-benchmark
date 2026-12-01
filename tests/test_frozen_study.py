@@ -14,6 +14,7 @@ from experiments.frozen_study import (
     load_observations,
     make_plan,
     score_study,
+    stable_calibration_metrics,
 )
 from experiments.offline_transcripts import normalize_capture_records, request_body
 from experiments.study_manifest import build_manifest
@@ -108,6 +109,24 @@ def saved_capture(plan, cohort, predictor=None, *, output_token_cap=None):
 
 
 class FrozenStudyTests(unittest.TestCase):
+    def test_stable_calibration_uses_accurate_totals_for_a_full_arm(self):
+        row = {
+            "truth": "benign",
+            "prediction": "benign",
+            "family": "synthetic-family",
+            "valid": True,
+            "confidence": 0.95,
+            "claims": 0,
+            "unsupported": 0,
+            "unknown_citations": 0,
+            "decision_supported": True,
+        }
+        metrics = stable_calibration_metrics([row] * 1620)
+        self.assertEqual(metrics["calibration_bins"][9]["mean_confidence"], 0.95)
+        difference = 1.0 - 0.95
+        self.assertEqual(metrics["top_label_brier"], difference * difference)
+        self.assertEqual(metrics["top_label_ece"], difference)
+
     def test_both_profiles_replay_saved_bodies_and_apply_only_the_previously_fit_policy(
         self,
     ):

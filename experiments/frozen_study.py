@@ -5,11 +5,12 @@ import re
 from collections import defaultdict
 from hashlib import sha256
 from itertools import product
+from math import fsum
 
 from aegvanta_bench.__main__ import write_json
 from aegvanta_bench.dataset import LABELS, Case, allocation, digest
 from aegvanta_bench.evidence import adjudicate
-from aegvanta_bench.metrics import paired_outcomes, summarize
+from aegvanta_bench.metrics import paired_outcomes, rate, summarize
 from aegvanta_bench.pilot_audit import read_evidence
 from aegvanta_bench.trials import DEFAULT_DRAWS, DEFAULT_SEED, cluster_intervals
 from experiments.calibration_family_risk import (
@@ -231,7 +232,33 @@ def request_ids(transcript):
     }
 
 
-def score_arm(cases, plan, transcript, threshold, validated, *, comparison_arms):
+def stable_calibration_metrics(rows):
+    metrics = summarize(rows)
+    confidence = [[] for _ in metrics["calibration_bins"]]
+    squared_errors = []
+    for row in rows:
+        if row["valid"]:
+            value = row["confidence"]
+            confidence[min(9, int(value * 10))].append(value)
+            error = value - (row["truth"] == row["prediction"])
+            squared_errors.append(error * error)
+    for bucket, values in zip(metrics["calibration_bins"], confidence, strict=True):
+        bucket["mean_confidence"] = rate(fsum(values), bucket["count"])
+    metrics["top_label_brier"] = rate(fsum(squared_errors), metrics["confidence_n"])
+    metrics["top_label_ece"] = rate(
+        fsum(
+            abs(bucket["mean_confidence"] - bucket["accuracy"]) * bucket["count"]
+            for bucket in metrics["calibration_bins"]
+            if bucket["count"]
+        ),
+        metrics["confidence_n"],
+    )
+    return metrics
+
+
+def score_arm(
+    cases, plan, transcript, threshold, validated, *, comparison_arms, stable_calibration
+):
     raw, declared, failed = validated
     trials = [
         [adjudicate(case, raw[trial, case.case_id]) for case in cases]
@@ -248,7 +275,9 @@ def score_arm(cases, plan, transcript, threshold, validated, *, comparison_arms)
             "transcript_sha256": digest(transcript),
             "declared_provider_request_ids": declared,
             "failed_attempts": failed,
-            "metrics": summarize(rows),
+            "metrics": (
+                stable_calibration_metrics(rows) if stable_calibration else summarize(rows)
+            ),
             "selective_policy": {
                 "fit_partition": "pilot/calibration",
                 "threshold": threshold,
@@ -323,6 +352,7 @@ def score_study(manifest, cohort, cases, captures, calibration):
             cutoffs[arm],
             validated,
             comparison_arms=len(checked),
+            stable_calibration=manifest["settings"]["version"] >= 3,
         )
         for arm, (plan, transcript, validated) in checked.items()
     }
