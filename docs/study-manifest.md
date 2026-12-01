@@ -48,6 +48,8 @@ After verifying each manifest, check that the two records declare distinct study
 python -m experiments.study_manifest check-separation --openai private/openai-manifest.json --anthropic private/anthropic-manifest.json --out private/separation.json
 ```
 
-The separation check compares commitments and cannot establish that the underlying datasets are disjoint. Independently verify custody, provider origin, reviewer independence, timestamps and funding in the study register. The manifest records execution authorization as false. Keep synthetic rehearsals separate from provider exports. No model call or held-out data access occurs during preflight.
+The command above compares declared commitments. The designated private evaluator can also append `--observations private/openai-observations.json private/anthropic-observations.json` after independently verifying each manifest at its recorded evaluator revision. Use a different output path for this receipt. This option reads the two exact observation files, verifies their manifest-bound bytes and validates the family variants. It checks case, family and evidence IDs across the two studies and against the public development and calibration sets. Declared study exports must match their registered family allocations. The receipt contains the file commitments and counts. For synthetic rehearsals it records identifier separation and leaves registered study dataset separation unverified.
+
+Keep both observation files and the resulting audit under custody. This option reads neither references nor seeds. Keep it separate from prompt work and calibration. Independently verify custody, provider origin, reviewer independence, timestamps and funding in the study register. The manifest records execution authorization as false.
 
 The designated private evaluator can use the same verified manifest for [offline scoring of saved study captures](frozen-scoring.md).

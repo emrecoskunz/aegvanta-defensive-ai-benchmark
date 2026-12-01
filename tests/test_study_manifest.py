@@ -1,11 +1,15 @@
 import json
 import unittest
 from copy import deepcopy
+from hashlib import sha256
 from itertools import product
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from aegvanta_bench.dataset import digest, pilot_cases
+from aegvanta_bench.dataset import canonical, digest, pilot_cases
 from experiments.capture_calibration import fit_capture
+from experiments.custodian_export import encode_cases, rehearsal_cases
 from experiments.offline_transcripts import fixture_transcript, make_plan
 from experiments.study_budget import plan_study
 from experiments.study_manifest import build_manifest, check_separation, verify_manifest
@@ -60,6 +64,138 @@ def calibration_sources(settings):
                 row["provider_request_id"] = f"fictional-request-{index}-{slot}"
         sources.append((plan, transcript, fit_capture(plan, transcript)))
     return sources
+
+
+def rehearsal_observations(path, profile, families):
+    raw, _ = encode_cases(profile, rehearsal_cases(profile, families))
+    path.write_bytes(raw)
+    return json.loads(raw)
+
+
+def manifest_for_observations(path, profile):
+    settings = settings_for(profile)
+    settings["custody"]["observations_sha256"] = sha256(path.read_bytes()).hexdigest()
+    return build_manifest(settings, calibration_sources(settings))
+
+
+class ObservationSeparationTests(unittest.TestCase):
+    def test_proves_only_identifier_separation_for_full_rehearsals(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            paths = [root / "openai.json", root / "anthropic.json"]
+            rehearsal_observations(paths[0], "openai", 180)
+            rehearsal_observations(paths[1], "anthropic", 120)
+            openai = manifest_for_observations(paths[0], "openai")
+            anthropic = manifest_for_observations(paths[1], "anthropic")
+            with (
+                patch("socket.socket", side_effect=AssertionError("Network accessed")),
+                patch(
+                    "aegvanta_bench.run.read_seed",
+                    side_effect=AssertionError("Private seed accessed"),
+                ),
+                patch(
+                    "experiments.frozen_study.join_references",
+                    side_effect=AssertionError("Reference matching attempted"),
+                ),
+            ):
+                result = check_separation(openai, anthropic, observation_paths=paths)
+            proof = result["observation_separation"]
+            self.assertFalse(result["dataset_disjointness_verified"])
+            self.assertEqual(proof["source_kind"], "synthetic_fixture")
+            self.assertTrue(proof["observation_identifiers_disjoint"])
+            self.assertTrue(proof["disjoint_from_public_pilot_identifiers"])
+            self.assertFalse(proof["registered_family_membership_verified"])
+            for profile, count in (("openai", 180), ("anthropic", 120)):
+                item = proof["profiles"][profile]
+                self.assertEqual(item["family_count"], count)
+                self.assertEqual(item["case_count"], count * 3)
+                self.assertGreater(item["distinct_evidence_ids"], 0)
+            serialized = json.dumps(result)
+            self.assertNotRegex(serialized, r"[CEF]-[0-9a-f]{12}")
+
+    def test_distinct_commitments_cannot_hide_a_reused_identifier(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            paths = [root / "openai.json", root / "anthropic.json"]
+            first = rehearsal_observations(paths[0], "openai", 2)["cases"][0]
+            original = rehearsal_observations(paths[1], "anthropic", 2)
+            openai = manifest_for_observations(paths[0], "openai")
+            for kind in ("case", "family", "evidence", "pilot"):
+                with self.subTest(kind=kind):
+                    data = deepcopy(original)
+                    row = data["cases"][0]
+                    message = f"Provider studies reuse an observation {kind} ID"
+                    if kind == "case":
+                        row["case_id"] = first["case_id"]
+                    elif kind == "family":
+                        family = row["family"]
+                        for case in data["cases"]:
+                            if case["family"] == family:
+                                case["family"] = first["family"]
+                    else:
+                        replacement = first["observation"]["evidence"][0]["id"]
+                        if kind == "pilot":
+                            replacement = pilot_cases("calibration")[0].observation[
+                                "evidence"
+                            ][0]["id"]
+                            message = (
+                                "Study observations reuse a public pilot evidence ID"
+                            )
+                        replaced = row["observation"]["evidence"][0]["id"]
+                        for case in data["cases"]:
+                            for event in case["observation"]["evidence"]:
+                                if event["id"] == replaced:
+                                    event["id"] = replacement
+                    paths[1].write_bytes(canonical(data))
+                    anthropic = manifest_for_observations(paths[1], "anthropic")
+                    self.assertNotIn(
+                        "observation_separation", check_separation(openai, anthropic)
+                    )
+                    with self.assertRaisesRegex(ValueError, message):
+                        check_separation(openai, anthropic, observation_paths=paths)
+
+    def test_rejects_wrong_design_and_mixed_sources_before_observation_reads(self):
+        openai_settings, anthropic_settings = (
+            settings_for(profile) for profile in ("openai", "anthropic")
+        )
+        openai = build_manifest(openai_settings, calibration_sources(openai_settings))
+        anthropic = build_manifest(
+            anthropic_settings, calibration_sources(anthropic_settings)
+        )
+        for changed_field, reason in (
+            ("design", "registered provider study designs"),
+            ("source", "matching capture sources"),
+        ):
+            manifest = deepcopy(anthropic)
+            if changed_field == "design":
+                manifest["design"]["variants"] = ["complete"]
+            else:
+                manifest["settings"]["source_kind"] = "provider_export"
+            manifest.pop("manifest_sha256")
+            manifest["manifest_sha256"] = digest(manifest)
+            with (
+                patch(
+                    "experiments.study_manifest.read_json_bytes",
+                    side_effect=AssertionError("Observations opened before validation"),
+                ),
+                self.assertRaisesRegex(ValueError, reason),
+            ):
+                check_separation(
+                    openai, manifest, observation_paths=("first", "second")
+                )
+
+    def test_does_not_relabel_one_dataset_as_the_other_study(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            paths = [root / "openai.json", root / "anthropic.json"]
+            rehearsal_observations(paths[0], "openai", 2)
+            rehearsal_observations(paths[1], "anthropic", 2)
+            openai = manifest_for_observations(paths[0], "openai")
+            anthropic = manifest_for_observations(paths[1], "anthropic")
+            with self.assertRaisesRegex(ValueError, "bytes differ"):
+                check_separation(
+                    openai, anthropic, observation_paths=list(reversed(paths))
+                )
 
 
 class StudyManifestTests(unittest.TestCase):

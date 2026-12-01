@@ -9,7 +9,7 @@ from itertools import product
 from pathlib import Path
 
 from aegvanta_bench.__main__ import write_json
-from aegvanta_bench.dataset import CONFIG, digest
+from aegvanta_bench.dataset import CONFIG, digest, pilot_cases
 from aegvanta_bench.providers import PROMPTS
 from aegvanta_bench.run import protocol_hash
 from experiments.capture_calibration import fit_capture
@@ -17,6 +17,7 @@ from experiments.offline_transcripts import (
     SOURCE_KINDS,
     object_with_fields,
     read_json,
+    read_json_bytes,
     validate_output_token_cap,
 )
 from experiments.study_budget import plan_study
@@ -232,7 +233,88 @@ def check_manifest_digest(manifest):
         raise ValueError("Study manifest digest differs from its declared content")
 
 
-def check_separation(openai, anthropic):
+def observation_identities(rows):
+    identities = {"family": set(), "case": set(), "evidence": set()}
+    for row in rows:
+        identities["family"].add(row["family"])
+        identities["case"].add(row["case_id"])
+        identities["evidence"].update(
+            event["id"] for event in row["observation"]["evidence"]
+        )
+    return identities
+
+
+def check_observation_separation(manifests, paths):
+    # The observation verifier shares manifest validation with frozen scoring.
+    from experiments.frozen_study import load_observations
+
+    kinds = {manifest["settings"]["source_kind"] for manifest in manifests.values()}
+    if len(kinds) != 1:
+        raise ValueError("Observation separation requires matching capture sources")
+    source_kind = kinds.pop()
+    for profile, manifest in manifests.items():
+        design = plan_study(
+            profile, calibration_repeats=manifest["settings"]["calibration_repeats"]
+        )
+        if digest(manifest["design"]) != digest(
+            {key: design[key] for key in DESIGN_FIELDS}
+        ):
+            raise ValueError(
+                "Observations require the registered provider study designs"
+            )
+
+    pilot = observation_identities(
+        [
+            {
+                "family": case.family,
+                "case_id": case.case_id,
+                "observation": case.observation,
+            }
+            for partition in ("development", "calibration")
+            for case in pilot_cases(partition)
+        ]
+    )
+    checked = {}
+    seen = {kind: set() for kind in pilot}
+    for (profile, manifest), path in zip(manifests.items(), paths, strict=True):
+        rows = load_observations(read_json_bytes(path), manifest)
+        identities = observation_identities(rows.values())
+        family_count = len(identities["family"])
+        if (
+            source_kind == "provider_export"
+            and family_count != manifest["design"]["held_out_family_count"]
+        ):
+            raise ValueError(
+                "Observation family count differs from the registered design"
+            )
+        for kind, values in identities.items():
+            if values & pilot[kind]:
+                raise ValueError(f"Study observations reuse a public pilot {kind} ID")
+            if values & seen[kind]:
+                raise ValueError(f"Provider studies reuse an observation {kind} ID")
+            seen[kind].update(values)
+        checked[profile] = {
+            "observations_sha256": manifest["settings"]["custody"][
+                "observations_sha256"
+            ],
+            "family_count": family_count,
+            "case_count": len(identities["case"]),
+            "distinct_evidence_ids": len(identities["evidence"]),
+        }
+    return {
+        "source_kind": source_kind,
+        "registered_family_membership_verified": source_kind == "provider_export",
+        "observation_identifiers_disjoint": True,
+        "disjoint_from_public_pilot_identifiers": True,
+        "provider_origin_verified": False,
+        "reference_files_read": False,
+        "private_seeds_read": False,
+        "api_calls_this_command": 0,
+        "profiles": checked,
+    }
+
+
+def check_separation(openai, anthropic, *, observation_paths=None):
     inputs = {"openai": openai, "anthropic": anthropic}
     for profile, manifest in inputs.items():
         check_manifest_digest(manifest)
@@ -255,7 +337,7 @@ def check_separation(openai, anthropic):
     }
     if shared:
         raise ValueError("Provider studies reuse a declared seed or dataset commitment")
-    return {
+    result = {
         "version": 1,
         "purpose": "declared_commitment_separation",
         "manifest_sha256": {
@@ -263,6 +345,13 @@ def check_separation(openai, anthropic):
         },
         "dataset_disjointness_verified": False,
     }
+    if observation_paths is not None:
+        observations = check_observation_separation(inputs, observation_paths)
+        result["observation_separation"] = observations
+        result["dataset_disjointness_verified"] = observations[
+            "registered_family_membership_verified"
+        ]
+    return result
 
 
 def main():
@@ -284,11 +373,18 @@ def main():
     separation = commands.add_parser("check-separation")
     separation.add_argument("--openai", required=True)
     separation.add_argument("--anthropic", required=True)
+    separation.add_argument(
+        "--observations", nargs=2, metavar=("OPENAI_FILE", "ANTHROPIC_FILE")
+    )
     separation.add_argument("--out", required=True)
     args = parser.parse_args()
     try:
         if args.command == "check-separation":
-            result = check_separation(read_json(args.openai), read_json(args.anthropic))
+            result = check_separation(
+                read_json(args.openai),
+                read_json(args.anthropic),
+                observation_paths=args.observations,
+            )
             write_json(args.out, result)
             return
         settings = read_json(args.settings)
