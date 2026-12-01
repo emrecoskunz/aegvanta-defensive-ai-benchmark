@@ -23,13 +23,6 @@ from test_study_manifest import calibration_sources, settings_for
 
 def review_fixture(profile):
     raw, references = fixture_artifacts(profile, 3)
-    rows = json.loads(raw)
-    for row in rows["cases"]:
-        for event in row["observation"]["evidence"]:
-            event["free_text_note"] = "PRIVACY-SENTINEL-FREE-TEXT"
-            if event["source"] == "windows":
-                event["win"]["system"]["extra"] = "PRIVACY-SENTINEL-NESTED"
-    raw = json.dumps(rows).encode()
     review_plan = b'{"version":1,"trial":2,"families":2,"sampling_seed":604}'
     settings = settings_for(profile)
     settings["custody"]["observations_sha256"] = sha256(raw).hexdigest()
@@ -91,8 +84,8 @@ class FrozenClaimReviewTests(unittest.TestCase):
                 )
                 raw = packet_file.read_text(encoding="utf-8")
                 for hidden in (
-                    "PRIVACY-SENTINEL",
                     "unverified_handoff",
+                    "synthetic-policy",
                     "confidence",
                     "decision",
                     "machine_supported",
@@ -177,12 +170,19 @@ class FrozenClaimReviewTests(unittest.TestCase):
                 issue_review(manifest, cohort, raw, captures[:-1], calibration, root)
             self.assertFalse(root.exists())
 
-    def test_projection_refuses_unrecognized_principal_format(self):
+    def test_projection_omits_nonrubric_fields_and_refuses_unrecognized_principals(
+        self,
+    ):
         raw, _ = fixture_artifacts("openai", 1)
         observation = json.loads(raw)["cases"][0]["observation"]
         windows = next(
             event for event in observation["evidence"] if event["source"] == "windows"
         )
+        windows["free_text_note"] = "PRIVACY-SENTINEL-FREE-TEXT"
+        windows["win"]["system"]["extra"] = "PRIVACY-SENTINEL-NESTED"
+        projected = json.dumps(visible_evidence(observation))
+        self.assertNotIn("PRIVACY-SENTINEL", projected)
+        self.assertNotIn("unverified_handoff", projected)
         windows["win"]["eventdata"]["targetUserName"] = "UNRECOGNIZED-PRIVATE-TEXT"
         with self.assertRaisesRegex(ValueError, "synthetic principals"):
             visible_evidence(observation)

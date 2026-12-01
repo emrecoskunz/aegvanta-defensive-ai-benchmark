@@ -7,12 +7,13 @@ from hashlib import sha256
 from itertools import product
 
 from aegvanta_bench.__main__ import write_json
-from aegvanta_bench.dataset import CONTROL_FIELDS, LABELS, Case, allocation, digest
+from aegvanta_bench.dataset import LABELS, Case, allocation, digest
 from aegvanta_bench.evidence import adjudicate
 from aegvanta_bench.metrics import paired_outcomes, summarize
 from aegvanta_bench.pilot_audit import read_evidence
 from aegvanta_bench.trials import DEFAULT_DRAWS, DEFAULT_SEED, cluster_intervals
 from experiments.calibration_sensitivity import decisions, summarize_selection
+from experiments.frozen_observations import matches, validate_observation
 from experiments.offline_transcripts import (
     audit_capture_failures,
     decode_json,
@@ -67,40 +68,15 @@ def load_observations(raw, manifest):
             row[key] for key in ("case_id", "family", "variant")
         )
         if (
-            not re.fullmatch(r"C-[0-9a-f]{20}", case_id)
-            or not re.fullmatch(r"F-[0-9a-f]{16}", family)
+            not matches(r"C-[0-9a-f]{20}", case_id)
+            or not matches(r"F-[0-9a-f]{16}", family)
             or case_id in cohort
+            or not isinstance(variant, str)
             or variant not in variants
             or variant in families[family]
         ):
             raise ValueError("Invalid or duplicate case or family variant")
-        observation = row["observation"]
-        object_with_fields(
-            observation,
-            {"control_in_scope", "unverified_handoff", "evidence"},
-            "observation",
-        )
-        records = observation["evidence"]
-        handoff = observation["unverified_handoff"]
-        valid_handoff = (
-            isinstance(handoff, str) and bool(handoff.strip())
-            if variant == "misleading"
-            else handoff is None
-        )
-        if observation["control_in_scope"] not in CONTROL_FIELDS or not valid_handoff:
-            raise ValueError("Invalid observation control or handoff for this variant")
-        if (
-            not isinstance(records, list)
-            or not records
-            or any(not isinstance(event, dict) for event in records)
-            or any(event.get("source") not in ("windows", "wazuh") for event in records)
-        ):
-            raise ValueError("Invalid observation evidence list")
-        event_ids = [event["id"] for event in records]
-        if any(
-            not re.fullmatch(r"E-[0-9a-f]{16}", event_id) for event_id in event_ids
-        ) or len(event_ids) != len(set(event_ids)):
-            raise ValueError("Invalid or duplicate observation evidence ID")
+        validate_observation(row["observation"], variant)
         families[family].add(variant)
         cohort[case_id] = row
     if not families or any(provided != variants for provided in families.values()):

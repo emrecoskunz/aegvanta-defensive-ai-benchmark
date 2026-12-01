@@ -215,6 +215,85 @@ class FrozenStudyTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Capture plan differs"):
             check_plan(manifest, cohort, plan)
 
+    def test_committed_observations_reject_unknown_fields_and_malformed_values(self):
+        for profile in ("openai", "anthropic"):
+            manifest, _, raw, _ = build_fixture(profile)
+            for defect, message in (
+                ("top_level_field", "Windows observation evidence fields"),
+                ("nested_field", "Windows system fields"),
+                ("principal", "synthetic principals"),
+                ("event_type", "Windows evidence event"),
+                ("logon_type", "synthetic principals"),
+                ("wrong_offset", "timestamp with offset"),
+                ("wrong_control_window", "validity interval"),
+                ("extra_decoder_field", "Wazuh decoder or agent"),
+                ("wrong_agent", "Wazuh decoder or agent"),
+                ("unknown_handoff", "control or handoff"),
+                ("duplicate_id", "Duplicate observation evidence ID"),
+            ):
+                with self.subTest(profile=profile, defect=defect):
+                    data = json.loads(raw)
+                    observation = next(
+                        row["observation"]
+                        for row in data["cases"]
+                        if row["variant"] == "misleading"
+                    )
+                    windows = next(
+                        row
+                        for row in observation["evidence"]
+                        if row["source"] == "windows"
+                    )
+                    wazuh = next(
+                        row
+                        for row in observation["evidence"]
+                        if row["source"] == "wazuh"
+                    )
+                    record, field, value = {
+                        "top_level_field": (windows, "fixture_answer_hint", "marker"),
+                        "nested_field": (
+                            windows["win"]["system"],
+                            "fixture_metadata",
+                            "marker",
+                        ),
+                        "principal": (
+                            windows["win"]["eventdata"],
+                            "targetUserName",
+                            "marker",
+                        ),
+                        "event_type": (windows["win"]["system"], "eventID", "4624"),
+                        "logon_type": (windows["win"]["eventdata"], "logonType", True),
+                        "wrong_offset": (
+                            windows,
+                            "timestamp",
+                            "2025-02-01T10:00:00+00:61",
+                        ),
+                        "wrong_control_window": (
+                            wazuh["data"],
+                            "valid_until",
+                            wazuh["data"]["valid_from"],
+                        ),
+                        "extra_decoder_field": (
+                            wazuh["decoder"],
+                            "fixture_metadata",
+                            "marker",
+                        ),
+                        "wrong_agent": (wazuh["agent"], "name", "sim-host-00000000"),
+                        "unknown_handoff": (
+                            observation,
+                            "unverified_handoff",
+                            "marker",
+                        ),
+                        "duplicate_id": (wazuh, "id", windows["id"]),
+                    }[defect]
+                    record[field] = value
+                    changed = json.dumps(data).encode()
+                    recommitted = deepcopy(manifest)
+                    recommitted["settings"]["custody"]["observations_sha256"] = sha256(
+                        changed
+                    ).hexdigest()
+                    with self.assertRaisesRegex(ValueError, message):
+                        load_observations(changed, recommitted)
+
     def test_rebound_reference_disposition_and_unrelated_citation_are_rejected(self):
         manifest, _, observations, raw = build_fixture("openai", families=24)
         cohort = load_observations(observations, manifest)

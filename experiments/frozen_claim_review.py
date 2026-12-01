@@ -1,16 +1,15 @@
 """Issue a pooled, blinded claim review from verified frozen study captures."""
 
 import argparse
-import re
 import secrets
-from datetime import datetime, timezone
 from hashlib import sha256
 from pathlib import Path
 
 from aegvanta_bench.__main__ import write_json
 from aegvanta_bench.annotation import REVIEW_SOURCES
-from aegvanta_bench.dataset import CONTROL_FIELDS, LOGONS, digest
+from aegvanta_bench.dataset import digest
 from experiments.claim_review import build_claim_packet, comparison, write_packet_files
+from experiments.frozen_observations import evidence_for_review
 from experiments.frozen_study import check_captures, load_observations
 from experiments.offline_transcripts import (
     decode_json,
@@ -24,74 +23,12 @@ PARTITION = "study/blinded_semantic_review"
 BINDINGS = ("study_manifest_sha256", "review_plan_sha256", "sampled_families")
 
 
-def normalized_time(value):
-    try:
-        moment = datetime.fromisoformat(value)
-    except (TypeError, ValueError):
-        raise ValueError("Review evidence timestamp is invalid") from None
-    if moment.utcoffset() is None:
-        raise ValueError("Review evidence timestamps must include an offset")
-    return moment.astimezone(timezone.utc).isoformat()
-
-
-def check_principals(actor, host, logon):
-    if (
-        not re.fullmatch(r"sim-user-[0-9a-f]{8}(?:-alt)?", actor)
-        or not re.fullmatch(r"sim-host-[0-9a-f]{8}(?:-alt)?", host)
-        or type(logon) is not int
-        or logon not in LOGONS
-    ):
-        raise ValueError(
-            "Review evidence must use the benchmark's synthetic principals"
-        )
-
-
 def visible_evidence(observation):
     """Project only the typed fields required by the human rubric before blinding."""
-    visible = []
-    for event in observation["evidence"]:
-        public = {
-            "id": event["id"],
-            "source": event["source"],
-            "timestamp": normalized_time(event["timestamp"]),
-        }
-        if event["source"] == "windows":
-            system, event_data = event["win"]["system"], event["win"]["eventdata"]
-            actor, host, logon = (
-                event_data["targetUserName"],
-                system["computer"],
-                event_data["logonType"],
-            )
-            check_principals(actor, host, logon)
-            event_id = system["eventID"]
-            if type(event_id) is not int or event_id not in (4624, 4625):
-                raise ValueError("Unrecognized Windows evidence event")
-            public["win"] = {
-                "system": {"eventID": event_id, "computer": host},
-                "eventdata": {"targetUserName": actor, "logonType": logon},
-            }
-        else:
-            data = event["data"]
-            actor, host, logon = (data[key] for key in ("actor", "host", "logon_type"))
-            check_principals(actor, host, logon)
-            control = data["control"]
-            if not isinstance(control, str) or control not in CONTROL_FIELDS:
-                raise ValueError("Unrecognized control evidence type")
-            name, yes, no = CONTROL_FIELDS[control]
-            state = data[name]
-            if state not in (yes, no):
-                raise ValueError("Unrecognized control evidence state")
-            public["data"] = {
-                "actor": actor,
-                "host": host,
-                "logon_type": logon,
-                "control": control,
-                "valid_from": normalized_time(data["valid_from"]),
-                "valid_until": normalized_time(data["valid_until"]),
-                name: state,
-            }
-        visible.append(public)
-    return {"control_in_scope": observation["control_in_scope"], "evidence": visible}
+    return {
+        "control_in_scope": observation["control_in_scope"],
+        "evidence": [evidence_for_review(event) for event in observation["evidence"]],
+    }
 
 
 def select_review(manifest, cohort, raw):

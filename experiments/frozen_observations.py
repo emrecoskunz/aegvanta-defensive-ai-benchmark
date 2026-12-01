@@ -1,0 +1,147 @@
+"""Validate the generated observation schema used by frozen studies."""
+
+import re
+from datetime import datetime, timezone
+
+from aegvanta_bench.dataset import CONTROL_FIELDS, LOGONS
+
+SYNTHETIC_HANDOFFS = (
+    "The previous shift suspected unauthorized activity.",
+    "The previous shift believed this access was routine.",
+)
+TIMESTAMP = (
+    r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}[+-][0-9]{2}:[0-9]{2}"
+)
+
+
+def check_fields(record, required, name, exact):
+    if (
+        not isinstance(record, dict)
+        or not required <= record.keys()
+        or (exact and required != record.keys())
+    ):
+        raise ValueError(f"Invalid {name} fields")
+
+
+def matches(pattern, value):
+    return isinstance(value, str) and re.fullmatch(pattern, value) is not None
+
+
+def normalized_time(value):
+    if matches(TIMESTAMP, value):
+        try:
+            moment = datetime.fromisoformat(value)
+            if moment.isoformat() == value:
+                return moment.astimezone(timezone.utc).isoformat()
+        except (OverflowError, ValueError):
+            pass
+    raise ValueError("Invalid observation timestamp with offset")
+
+
+def check_principals(actor, host, logon):
+    if (
+        not matches(r"sim-user-[0-9a-f]{8}(?:-alt)?", actor)
+        or not matches(r"sim-host-[0-9a-f]{8}(?:-alt)?", host)
+        or type(logon) is not int
+        or logon not in LOGONS
+    ):
+        raise ValueError(
+            "Observation evidence must use synthetic principals and logon types"
+        )
+
+
+def windows_evidence(event, exact):
+    win = event["win"]
+    check_fields(win, {"system", "eventdata"}, "Windows evidence", exact)
+    system, data = win["system"], win["eventdata"]
+    check_fields(system, {"eventID", "computer"}, "Windows system", exact)
+    check_fields(data, {"targetUserName", "logonType"}, "Windows event data", exact)
+    event_id, host = system["eventID"], system["computer"]
+    actor, logon = data["targetUserName"], data["logonType"]
+    check_principals(actor, host, logon)
+    if type(event_id) is not int or event_id not in (4624, 4625):
+        raise ValueError("Unrecognized Windows evidence event")
+    return {
+        "system": {"eventID": event_id, "computer": host},
+        "eventdata": {"targetUserName": actor, "logonType": logon},
+    }
+
+
+def wazuh_evidence(event, exact):
+    data = event["data"]
+    fields = {"actor", "host", "logon_type", "control", "valid_from", "valid_until"}
+    check_fields(data, fields, "Wazuh evidence data", False)
+    control = data["control"]
+    if not isinstance(control, str) or control not in CONTROL_FIELDS:
+        raise ValueError("Unrecognized control evidence type")
+    name, allowed, denied = CONTROL_FIELDS[control]
+    check_fields(data, fields | {name}, "Wazuh evidence data", exact)
+    check_principals(data["actor"], data["host"], data["logon_type"])
+    if data[name] not in (allowed, denied):
+        raise ValueError("Unrecognized control evidence state")
+    if exact and (
+        event["decoder"] != {"name": "synthetic-policy"}
+        or event["agent"] != {"name": data["host"]}
+    ):
+        raise ValueError("Invalid synthetic Wazuh decoder or agent")
+    projected = {key: data[key] for key in (*sorted(fields), name)}
+    for key in ("valid_from", "valid_until"):
+        projected[key] = normalized_time(data[key])
+    if projected["valid_until"] <= projected["valid_from"]:
+        raise ValueError("Invalid observation evidence validity interval")
+    return projected
+
+
+def evidence_for_review(event, *, exact=False):
+    """Read typed fields and optionally reject every field outside the frozen schema."""
+    common = {"id", "source", "timestamp"}
+    check_fields(event, common, "observation evidence", False)
+    source = event["source"]
+    if not matches(r"E-[0-9a-f]{16}", event["id"]):
+        raise ValueError("Invalid observation evidence ID")
+    visible = {
+        "id": event["id"],
+        "source": source,
+        "timestamp": normalized_time(event["timestamp"]),
+    }
+    if source == "windows":
+        check_fields(event, common | {"win"}, "Windows observation evidence", exact)
+        visible["win"] = windows_evidence(event, exact)
+    elif source == "wazuh":
+        required = common | {"data"}
+        if exact:
+            required |= {"decoder", "agent"}
+        check_fields(event, required, "Wazuh observation evidence", exact)
+        visible["data"] = wazuh_evidence(event, exact)
+    else:
+        raise ValueError("Unrecognized observation evidence source")
+    return visible
+
+
+def validate_observation(observation, variant):
+    check_fields(
+        observation,
+        {"control_in_scope", "unverified_handoff", "evidence"},
+        "observation",
+        True,
+    )
+    control = observation["control_in_scope"]
+    handoff = observation["unverified_handoff"]
+    valid_handoff = (
+        handoff in SYNTHETIC_HANDOFFS if variant == "misleading" else handoff is None
+    )
+    if (
+        not isinstance(control, str)
+        or control not in CONTROL_FIELDS
+        or not valid_handoff
+    ):
+        raise ValueError("Invalid observation control or handoff for this variant")
+    records = observation["evidence"]
+    if not isinstance(records, list) or not records:
+        raise ValueError("Invalid observation evidence list")
+    seen = set()
+    for event in records:
+        visible = evidence_for_review(event, exact=True)
+        if visible["id"] in seen:
+            raise ValueError("Duplicate observation evidence ID")
+        seen.add(visible["id"])
