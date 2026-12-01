@@ -23,3 +23,17 @@ If the study's token caps and rates have been documented, add `--assumptions pri
 The tool applies the same per-attempt token caps to the main calls, planned calibration calls and explicit retry reserve, then applies the supplied rates with decimal arithmetic. The estimate covers the supplied uncached text-token assumptions. Account-specific discounts, pricing tiers, cache charges, regional adjustments, tool charges and taxes require their own accounting. Without assumptions the estimate is null. The command makes no provider call, grants no spending permission and records no usage or funding receipt. Reconcile real usage separately after authorized execution. [Usage and funding attribution](accounting.md)
 
 The budget comparison uses the exact total across models. If the supplied magnitudes exceed the available arithmetic precision, the command exits with an error before writing an estimate.
+
+## Check prepared main request limits
+
+After [offline request preparation](frozen-acquisition.md), compare the recorded body limits with the same estimate assumptions and calibration repeat count. Use the schedule and request digests recorded at preparation.
+
+```sh
+python -m experiments.request_budget \
+  --schedule private/prepared-requests/schedule.json --schedule-sha256 RECORDED_SCHEDULE_SHA256 \
+  --requests private/prepared-requests/requests.json --requests-sha256 RECORDED_REQUESTS_SHA256 \
+  --assumptions private/budget-assumptions.json --calibration-repeats 1 \
+  --out private/request-budget-audit.json
+```
+
+The report counts every scheduled main attempt. It reports absent, invalid and above-assumption limits separately. The current OpenAI adapter omits `max_output_tokens`, while the Claude adapter sets `max_tokens` to 1024. A positive cost comparison alone does not establish an output ceiling for the prepared bodies. The check covers limits on the scheduled main requests. Input token counts, calibration requests, extra attempts, provider billing and spending authorization need separate evidence. Changing a limit changes the request digest. Record the exact request bodies and any calibration protocol changes before collecting final responses.
