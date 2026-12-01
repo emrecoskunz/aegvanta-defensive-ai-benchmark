@@ -14,14 +14,16 @@ from aegvanta_bench.ledger import FUNDING
 from aegvanta_bench.metrics import rate
 from experiments.calibration_family_risk import (
     DEFERRED,
+    FALSE_CLOSURE,
     FAMILY_COUNT_FIELDS,
     FAMILY_PAIR_INTERVAL,
     FAMILY_STATUSES,
-    FALSE_CLOSURE,
 )
 from experiments.frozen_acquisition import METHOD
+from experiments.frozen_acquisition import audit as audit_acquisition
 from experiments.frozen_claim_review import PARTITION as REVIEW_PARTITION
 from experiments.frozen_claim_review import validate_review_plan
+from experiments.frozen_failure_comparison import report_study as compare_failures
 from experiments.frozen_study import (
     INTERVAL,
     join_references,
@@ -36,6 +38,7 @@ from experiments.offline_transcripts import (
     read_json_bytes,
 )
 from experiments.request_budget import STATUSES
+from experiments.request_budget import audit as audit_budget
 from experiments.study_budget import plan_study
 from experiments.study_manifest import (
     DESIGN_FIELDS,
@@ -491,25 +494,95 @@ def check_review(review, manifest, acquisition, design, failed, sampling_plan=No
     }
 
 
-def verify_score_replay(manifest, recorded_score, *, custody, calibration, arms):
+def replay_content_sha(recorded, rebuilt, role):
+    content = canonical(rebuilt)
+    if content != canonical(recorded):
+        raise ValueError(f"Recorded {role} differs from deterministic replay")
+    return sha256(content).hexdigest()
+
+
+def verify_acquisition_replay(
+    manifest, cohort, captures, sources, *, reports, acquisition_inputs, raw_captures
+):
+    if len(raw_captures) != len(captures):
+        raise ValueError("Supply one raw capture per replay arm in the same order")
+    schedule_path, request_path, journal_path, assumptions_path = acquisition_inputs
+    schedule = read_json(schedule_path)
+    requests = read_json_bytes(request_path)
+    acquisition = reports["acquisition"]
+    schedule_sha, requests_sha = (
+        acquisition["schedule_sha256"],
+        acquisition["requests_sha256"],
+    )
+    rebuilt_acquisition = audit_acquisition(
+        manifest,
+        cohort,
+        captures,
+        sources,
+        schedule,
+        schedule_sha,
+        requests,
+        requests_sha,
+        read_json(journal_path),
+    )
+    verified = {
+        "acquisition": replay_content_sha(
+            acquisition, rebuilt_acquisition, "acquisition report"
+        )
+    }
+    rebuilt_budget = audit_budget(
+        schedule,
+        schedule_sha,
+        requests,
+        requests_sha,
+        read_json(assumptions_path),
+        manifest["settings"]["calibration_repeats"],
+    )
+    verified["budget"] = replay_content_sha(
+        reports["budget"], rebuilt_budget, "budget report"
+    )
+    failure_reports = reports["failures"]["models"]
+    capture_sources = (
+        (
+            plan,
+            transcript,
+            raw_path,
+            failure_reports[plan["model"]]["arms"][plan["condition"]]["capture_sha256"],
+        )
+        for (plan, transcript), raw_path in zip(captures, raw_captures, strict=True)
+    )
+    rebuilt_failures = compare_failures(manifest, cohort, capture_sources, sources)
+    verified["failures"] = replay_content_sha(
+        reports["failures"], rebuilt_failures, "failures report"
+    )
+    return verified
+
+
+def verify_score_replay(
+    manifest, recorded_score, *, custody, calibration, arms, related=None
+):
     settings_path, observations_path, references_path = custody
     settings = read_json(settings_path)
     sources = [tuple(read_json(path) for path in group) for group in calibration]
     verify_manifest(manifest, settings, sources)
     cohort = load_observations(read_json_bytes(observations_path), manifest)
     cases = join_references(cohort, read_json_bytes(references_path), manifest)
-    captures = (tuple(read_json(path) for path in group) for group in arms)
+    captures = tuple(tuple(read_json(path) for path in group) for group in arms)
     rebuilt = score_study(manifest, cohort, cases, captures, sources)
-    content = canonical(rebuilt)
-    if content != canonical(recorded_score):
-        raise ValueError("Recorded score differs from deterministic replay")
-    return {
-        "score_content_sha256": sha256(content).hexdigest(),
+    verified = {
+        "score_content_sha256": replay_content_sha(recorded_score, rebuilt, "score"),
         "scored_cases": len(cases),
     }
+    if related is not None:
+        verified["acquisition_report_content_sha256"] = verify_acquisition_replay(
+            manifest, cohort, captures, sources, **related
+        )
+    return verified
 
 
-def verify_reports(documents, *, replay=None):
+def verify_reports(documents, *, replay=None, acquisition_replay=None):
+    if acquisition_replay is not None and replay is None:
+        raise ValueError("Acquisition replay requires score replay inputs")
     reports, hashes = read_pinned(documents)
     manifest = reports["manifest"]
     check_manifest_digest(manifest)
@@ -592,8 +665,15 @@ def verify_reports(documents, *, replay=None):
         if "review" in reports
         else None
     )
+    related = (
+        {**acquisition_replay, "reports": reports}
+        if acquisition_replay is not None
+        else None
+    )
     replayed = (
-        verify_score_replay(manifest, score, **replay) if replay is not None else None
+        verify_score_replay(manifest, score, **replay, related=related)
+        if replay is not None
+        else None
     )
     return {
         "version": 1,
@@ -648,6 +728,12 @@ def main():
     parser.add_argument(
         "--replay-arm", action="append", nargs=2, metavar=("PLAN", "TRANSCRIPT")
     )
+    parser.add_argument(
+        "--replay-acquisition",
+        nargs=4,
+        metavar=("SCHEDULE", "REQUESTS", "JOURNAL", "ASSUMPTIONS"),
+    )
+    parser.add_argument("--replay-raw-capture", action="append", metavar="CAPTURE")
     parser.add_argument("--out", required=True)
     args = parser.parse_args()
     replay = {
@@ -659,6 +745,16 @@ def main():
         parser.error(
             "--replay-custody, --replay-calibration and --replay-arm are required together"
         )
+    acquisition_replay = {
+        "acquisition_inputs": args.replay_acquisition,
+        "raw_captures": args.replay_raw_capture,
+    }
+    if any(acquisition_replay.values()) and (
+        not all(acquisition_replay.values()) or not all(replay.values())
+    ):
+        parser.error(
+            "--replay-acquisition and --replay-raw-capture require all score replay options"
+        )
     try:
         documents = {
             role: (read_json_bytes(pair[0]), pair[1])
@@ -667,7 +763,13 @@ def main():
         }
         write_json(
             args.out,
-            verify_reports(documents, replay=replay if args.replay_custody else None),
+            verify_reports(
+                documents,
+                replay=replay if args.replay_custody else None,
+                acquisition_replay=acquisition_replay
+                if args.replay_acquisition
+                else None,
+            ),
         )
     except (
         ValueError,
@@ -675,6 +777,7 @@ def main():
         TypeError,
         AttributeError,
         OSError,
+        ArithmeticError,
         RecursionError,
     ) as error:
         parser.exit(2, f"{parser.prog}: {error}\n")

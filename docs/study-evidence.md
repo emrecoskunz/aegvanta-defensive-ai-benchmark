@@ -28,6 +28,15 @@ An evaluator with access to the original local inputs can append these options t
 
 Use the evaluator revision committed by the manifest. The command first verifies report links, evaluator source and pilot calibration, then reads the committed observations and references and replays the saved main captures. It compares the entire recomputed score in canonical JSON. The receipt records both the original pinned score file digest and the reproduced content digest. For a declared provider export it also records how many held-out cases it read. A mismatch stops receipt creation. Replay runs offline and does not certify provider origin or human review.
 
+To also reproduce the acquisition, failure and prospective budget reports, append the acquisition files and one raw capture per replay arm in the same order.
+
+```bash
+--replay-acquisition private/schedule.json private/requests.json private/journal.json private/budget-assumptions.json \
+--replay-raw-capture private/frozen-provider-capture.json
+```
+
+The verifier reconstructs the schedule and request bodies from the same observations, checks the journal against the saved arms, and rechecks the prospective budget with the supplied assumptions. It also recomputes failure categories from the raw captures and verifies their agreement with the transcripts. The receipt records canonical content digests for all three reproduced reports. This replay establishes the link between the saved inputs and the reports. Provider identity, journal timestamp authenticity and actual billing are separate checks.
+
 For a declared provider export, add `--usage private/frozen-usage.json USAGE_SHA256` to check the [usage reconciliation](accounting.md) against the exact score file, provider, funded program and expected arm counts. The receipt preserves partial coverage and carries no expense amounts. A run with synthetic fixtures uses the prospective budget check by itself.
 
 When a [frozen semantic review comparison](claim-review.md) exists, add `--review private/claim-agreement.json REVIEW_SHA256` and `--review-plan private/semantic-review-plan.json REVIEW_PLAN_SHA256`. The verifier checks the exact plan bytes against the manifest and checks the report's trial and family count against that plan. This verification is required for a report with family-cluster agreement intervals. Older comparison reports can also be linked with only `--review`. In that case the receipt records `sampling_plan_bytes_verified: false`.

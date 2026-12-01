@@ -6,6 +6,12 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
+from test_frozen_acquisition import captures_for, fixture_journal
+from test_frozen_study import build_fixture
+from test_study_manifest import calibration_sources, settings_for
+from test_study_output_caps import fixture_caps
+from test_usage_reconciliation import PROGRAMS
+
 from aegvanta_bench.dataset import canonical, digest
 from experiments.calibration_family_risk import (
     DEFERRED,
@@ -13,7 +19,8 @@ from experiments.calibration_family_risk import (
     FALSE_CLOSURE,
     paired_family_outcomes,
 )
-from experiments.frozen_acquisition import METHOD
+from experiments.frozen_acquisition import METHOD, make_schedule, requests_for
+from experiments.frozen_acquisition import audit as audit_acquisition
 from experiments.frozen_claim_review import PARTITION
 from experiments.frozen_study import (
     INTERVAL,
@@ -26,15 +33,11 @@ from experiments.request_budget import STATUSES
 from experiments.study_evidence import (
     PAIRED_FAMILY_OUTCOMES,
     check_family_intervals,
+    verify_acquisition_replay,
     verify_reports,
     verify_score_replay,
 )
 from experiments.study_manifest import build_manifest
-from test_frozen_acquisition import captures_for
-from test_frozen_study import build_fixture
-from test_study_manifest import calibration_sources, settings_for
-from test_study_output_caps import fixture_caps
-from test_usage_reconciliation import PROGRAMS
 
 
 def pin(reports):
@@ -238,6 +241,60 @@ def review_fixture(reports, source="synthetic_fixture"):
 
 
 class StudyEvidenceTests(unittest.TestCase):
+    def test_acquisition_replay_rejects_a_report_that_disagrees_with_its_source(self):
+        manifest, calibration, observations, _ = build_fixture("openai")
+        cohort = load_observations(observations, manifest)
+        captures = captures_for(manifest, cohort)
+        schedule = make_schedule(
+            manifest, cohort, [plan for plan, _ in captures], calibration, 604
+        )
+        requests = canonical(requests_for(schedule, cohort))
+        journal = fixture_journal(schedule, captures)
+        report = audit_acquisition(
+            manifest,
+            cohort,
+            captures,
+            calibration,
+            schedule,
+            digest(schedule),
+            requests,
+            sha256(requests).hexdigest(),
+            journal,
+        )
+        report["distinct_bodies"] += 1
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            schedule_file, requests_file, journal_file, budget_file = (
+                root / f"{name}.json"
+                for name in ("schedule", "requests", "journal", "budget")
+            )
+            schedule_file.write_bytes(canonical(schedule))
+            requests_file.write_bytes(requests)
+            journal_file.write_bytes(canonical(journal))
+            inputs = (schedule_file, requests_file, journal_file, budget_file)
+            with self.assertRaisesRegex(ValueError, "one raw capture per replay arm"):
+                verify_acquisition_replay(
+                    manifest,
+                    cohort,
+                    captures,
+                    calibration,
+                    reports={"acquisition": report},
+                    acquisition_inputs=inputs,
+                    raw_captures=[],
+                )
+            with self.assertRaisesRegex(
+                ValueError, "Recorded acquisition report differs"
+            ):
+                verify_acquisition_replay(
+                    manifest,
+                    cohort,
+                    captures,
+                    calibration,
+                    reports={"acquisition": report},
+                    acquisition_inputs=inputs,
+                    raw_captures=[root / "absent"] * len(captures),
+                )
+
     def test_score_replay_recomputes_content_and_checks_calibration_before_custody(
         self,
     ):
