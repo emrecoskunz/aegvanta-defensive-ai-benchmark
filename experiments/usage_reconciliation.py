@@ -9,12 +9,13 @@ from pathlib import Path
 from aegvanta_bench.__main__ import write_json
 from aegvanta_bench.dataset import digest
 from aegvanta_bench.ledger import FUNDING
+from experiments.ledger_integrity import decode_receipt, match_recorded_amount
 from experiments.offline_transcripts import (
-    decode_json,
     read_json,
     validate_transcript,
     verify_plan,
 )
+from experiments.study_budget import exact_costs
 
 QUERY_BATCH = 500
 
@@ -53,8 +54,8 @@ def inspect_receipt(row, provider, request_id, model, expected_program):
     if experiment != provider:
         return "experiment_mismatch", None
     try:
-        receipt = decode_json(payload)
-    except (ValueError, TypeError, RecursionError):
+        receipt = decode_receipt(payload)
+    except (ArithmeticError, RecursionError, TypeError, ValueError):
         return "invalid_receipt", None
     expected = {
         "provider": provider,
@@ -68,13 +69,7 @@ def inspect_receipt(row, provider, request_id, model, expected_program):
         return "receipt_metadata_mismatch", None
     if receipt.get("model") != model:
         return "model_mismatch", None
-    try:
-        amount = Decimal(estimate)
-    except (ValueError, TypeError, ArithmeticError):
-        return "invalid_estimate", None
-    if not amount.is_finite() or amount < 0:
-        return "invalid_estimate", None
-    return "matched", amount
+    return match_recorded_amount(estimate, receipt)
 
 
 def match_receipt(receipts, provider, request_id, model, program):
@@ -106,13 +101,13 @@ def reconcile(plan, transcript, database, program):
     receipts = fetch_receipts(database, provider, expected_ids)
     outcomes = Counter()
     issues = []
-    subtotal = Decimal(0)
+    terms = []
     for row in records:
         request_id = row["provider_request_id"]
         status, amount = match_receipt(receipts, provider, request_id, model, program)
         outcomes[status] += 1
         if amount is not None:
-            subtotal += amount
+            terms.append((Decimal(1), amount))
         else:
             issues.append(
                 {
@@ -122,6 +117,7 @@ def reconcile(plan, transcript, database, program):
                     "issue": status,
                 }
             )
+    _, subtotal = exact_costs({"capture": terms}, denominator=1)
     return {
         "version": 1,
         "source_kind": plan["source_kind"],

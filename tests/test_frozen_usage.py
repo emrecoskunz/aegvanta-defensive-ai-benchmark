@@ -1,5 +1,7 @@
 import json
+import sqlite3
 import unittest
+from contextlib import closing
 from copy import deepcopy
 from decimal import Decimal, localcontext
 from hashlib import sha256
@@ -103,6 +105,7 @@ class FrozenUsageTests(unittest.TestCase):
                 (2, {}),
                 (3, {"program": "openai_cybersecurity_grant"}),
                 (4, {"model": "wrong-model"}),
+                (6, {}),
             ):
                 record_usage(
                     db,
@@ -118,6 +121,11 @@ class FrozenUsageTests(unittest.TestCase):
                     cal["records"][0]["provider_request_id"], model=cal_plan["model"]
                 ),
             )
+            with closing(sqlite3.connect(db)) as edit, edit:
+                edit.execute(
+                    "UPDATE usage SET usd_estimate='1.00' WHERE request_id=?",
+                    (rows[6]["provider_request_id"],),
+                )
             before = db.read_bytes()
             with patch("socket.socket", side_effect=AssertionError("network accessed")):
                 result = reconcile_study(
@@ -135,7 +143,8 @@ class FrozenUsageTests(unittest.TestCase):
         self.assertEqual(result["outcomes"]["program_mismatch"], 1)
         self.assertEqual(result["outcomes"]["model_mismatch"], 1)
         self.assertEqual(result["outcomes"]["no_request_id"], 1)
-        self.assertEqual(result["outcomes"]["missing_receipt"], 3270)
+        self.assertEqual(result["outcomes"]["amount_mismatch"], 1)
+        self.assertEqual(result["outcomes"]["missing_receipt"], 3269)
         self.assertEqual(
             result["phases"]["study"]["failed_slots_with_matched_receipts"], 1
         )
@@ -219,8 +228,23 @@ class FrozenUsageTests(unittest.TestCase):
         }
         program = PROGRAMS["openai"]
         receipts = {
-            key: ("openai", program, amount, json.dumps(receipt(key)))
-            for key, amount in (("one", "1"), ("fraction", "1e-28"))
+            key: (
+                "openai",
+                program,
+                amount,
+                json.dumps(
+                    receipt(
+                        key,
+                        line_items=[
+                            {"tokens": 1, "kind": "input", "usd_per_million": rate}
+                        ],
+                    )
+                ),
+            )
+            for key, amount, rate in (
+                ("one", "1", "1e6"),
+                ("fraction", "1e-28", "1e-22"),
+            )
         }
         with localcontext() as context:
             context.prec = 4

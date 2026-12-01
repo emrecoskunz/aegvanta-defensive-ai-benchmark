@@ -53,6 +53,22 @@ def recompute_cost(lines):
     return total
 
 
+def match_recorded_amount(estimate, receipt):
+    if not nonempty_text(receipt.get("pricing_reference")):
+        return "invalid_receipt", None
+    try:
+        calculated = recompute_cost(receipt["line_items"])
+    except (ArithmeticError, KeyError, RecursionError, TypeError, ValueError):
+        return "invalid_receipt", None
+    try:
+        stored = nonnegative_decimal(estimate)
+    except ValueError:
+        return "invalid_estimate", None
+    if stored != calculated:
+        return "amount_mismatch", None
+    return "matched", stored
+
+
 def inspect_row(provider, request_id, experiment, program, estimate, payload):
     if not (
         nonempty_text(provider)
@@ -73,19 +89,12 @@ def inspect_row(provider, request_id, experiment, program, estimate, payload):
             receipt.get(key) != value for key, value in expected.items()
         ):
             return "invalid_receipt"
-        if not all(
-            nonempty_text(receipt.get(field))
-            for field in ("model", "pricing_reference")
-        ):
+        if not nonempty_text(receipt.get("model")):
             return "invalid_receipt"
-        calculated = recompute_cost(receipt["line_items"])
-    except (ArithmeticError, KeyError, RecursionError, TypeError, ValueError):
+    except (ArithmeticError, RecursionError, TypeError, ValueError):
         return "invalid_receipt"
-    try:
-        stored = nonnegative_decimal(estimate)
-    except ValueError:
-        return "invalid_estimate"
-    return "matched" if stored == calculated else "amount_mismatch"
+    status, _ = match_recorded_amount(estimate, receipt)
+    return status
 
 
 def audit_ledgers(databases):

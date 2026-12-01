@@ -2,7 +2,7 @@ import json
 import sqlite3
 import unittest
 from contextlib import closing
-from decimal import Decimal
+from decimal import Decimal, localcontext
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -121,6 +121,41 @@ class UsageReconciliationTests(unittest.TestCase):
             )
             self.assertEqual(report["funding_receipts_posted"], 0)
             self.assertFalse(report["provider_origin_verified"])
+
+    def test_amount_mismatch_is_excluded_and_verified_total_is_exact(self):
+        plan, transcript = declared_fixture("openai")
+        rows = transcript["records"]
+        with TemporaryDirectory() as tmp:
+            db = Path(tmp) / "usage.sqlite"
+            for index, rate in enumerate(("1e6", "1e-22", "0.01")):
+                record_usage(
+                    db,
+                    receipt(
+                        rows[index]["provider_request_id"],
+                        line_items=[
+                            {"tokens": 1, "kind": "input", "usd_per_million": rate}
+                        ],
+                    ),
+                )
+            with closing(sqlite3.connect(db)) as edit, edit:
+                edit.execute(
+                    "UPDATE usage SET usd_estimate='1.00' WHERE request_id=?",
+                    (rows[2]["provider_request_id"],),
+                )
+            before = db.read_bytes()
+            with localcontext() as context:
+                context.prec = 4
+                report = reconcile(plan, transcript, db, PROGRAMS["openai"])
+            self.assertEqual(db.read_bytes(), before)
+        self.assertEqual(
+            report["outcomes"],
+            {"matched": 2, "amount_mismatch": 1, "missing_receipt": 69},
+        )
+        self.assertEqual(
+            Decimal(report["matched_gross_usd_estimate"]),
+            Decimal("1.0000000000000000000000000001"),
+        )
+        self.assertIsNone(report["capture_gross_usd_estimate"])
 
     def test_rejects_synthetic_and_wrong_program_without_creating_database(self):
         plan = make_plan(

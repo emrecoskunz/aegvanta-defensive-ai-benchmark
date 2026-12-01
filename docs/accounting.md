@@ -54,7 +54,7 @@ From the source checkout, use the same validated plan and [normalized transcript
 python -m experiments.usage_reconciliation --plan private/openai-plan.json --transcript private/openai-transcript.json --database private/usage.sqlite --program openai_cybersecurity_grant --out private/openai-reconciliation.json
 ```
 
-The command opens the SQLite database read-only. It matches by provider and request ID, checks the program, experiment, model and receipt metadata, and sums the recorded gross estimates for the matching rows. The report shows a partial subtotal when reconciliation is incomplete. A full capture estimate requires a matched receipt for every planned slot. Failed attempts with an assigned ID may still have usage. A slot without an identifier or receipt stays unresolved.
+The command opens the SQLite database read-only. It matches by provider and request ID, checks the program, experiment, model and receipt metadata, and recomputes the gross estimate from the matched row's saved line items. Rows with an invalid receipt, invalid estimate or an amount mismatch stay unresolved and contribute no amount. All accepted amounts are summed without intermediate rounding. The report shows a partial subtotal when reconciliation is incomplete. A full capture estimate requires a matched receipt for every planned slot. Failed attempts with an assigned ID may still have usage. A slot without an identifier or receipt stays unresolved.
 
 Synthetic fixture plans are kept outside the cost ledger. The report records plan and transcript digests and identifies disagreements by local case and trial. It omits provider request IDs and raw receipts. Ledger matching validates local attribution and does not authenticate provider origin, verify prices or invoices, authorize spending, or confirm a credit award. Never add reconciliation subtotals across captures that reference the same requests.
 
@@ -76,6 +76,8 @@ python -m experiments.frozen_usage \
   --out private/study-usage-audit.json
 ```
 
-The audit requires declared provider exports and rejects request IDs reused across calibration and study captures. It reads one SQLite snapshot and checks each record against the expected program and model. Gross recorded estimates are added without intermediate rounding. The report gives separate calibration and study subtotals, including matching receipts from failed slots. The complete planned-slot total is null until every planned slot has a verified local match. The report omits provider request IDs, original case IDs and raw receipts.
+The audit requires declared provider exports and rejects request IDs reused across calibration and study captures. It reads one SQLite snapshot and applies the same amount and attribution tests as development reconciliation. Gross estimates are added without intermediate rounding. The report gives separate calibration and study subtotals, including matching receipts from failed slots. The complete planned-slot total is null until every planned slot has a verified local match. The report omits provider request IDs, original case IDs and raw receipts.
+
+The arithmetic validator is part of the frozen companion-source digest. Reproduce an earlier manifest at its declared evaluator revision. Use the current source to prepare and freeze any subsequent study.
 
 The scope covers only request IDs captured for planned slots. Reconcile earlier retries, exploratory calls, provider discounts and adjustments with their own privately retained records and invoice review. The audit does not authenticate the score's author, grant spending permission, or verify billing.
