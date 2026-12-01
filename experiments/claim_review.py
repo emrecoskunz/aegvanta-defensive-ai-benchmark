@@ -1,4 +1,4 @@
-"""Prepare and compare blinded semantic ratings of saved development claims."""
+"""Prepare, receive and compare blinded semantic ratings of saved claims."""
 
 import argparse
 import hmac
@@ -154,6 +154,36 @@ def ratings_for(entries, assigned):
     return judgments
 
 
+def assigned_items(packet):
+    if type(packet["version"]) is not int or packet["version"] != 1:
+        raise ValueError("Use a v1 claim review packet")
+    assigned = {item["item"]: item["predicate"] for item in packet["items"]}
+    if len(assigned) != len(packet["items"]):
+        raise ValueError("Packet contains duplicate semantic review items")
+    return assigned
+
+
+def intake(packet_path, rating_path, packet_sha256, source):
+    """Check one complete return against the issued packet without the answer key."""
+    if source not in REVIEW_SOURCES:
+        raise ValueError("Unknown review source")
+    packet = read_json_bytes(packet_path)
+    if sha256(packet).hexdigest() != packet_sha256:
+        raise ValueError("Packet digest differs from the recorded digest")
+    raw = read_json_bytes(rating_path)
+    assigned = assigned_items(decode_json(packet))
+    ratings_for(decode_json(raw), assigned)
+    return {
+        "version": 1,
+        "purpose": "blinded_rating_intake",
+        "packet_sha256": packet_sha256,
+        "ratings_sha256": sha256(raw).hexdigest(),
+        "ratings_source": source,
+        "rated_claims": len(assigned),
+        "human_independence_verified": False,
+    }
+
+
 def comparison(
     packet_path,
     custodian_path,
@@ -165,11 +195,15 @@ def comparison(
     *,
     partition="pilot/development",
     binding_fields=(),
+    first_sha256=None,
+    second_sha256=None,
 ):
     if source not in REVIEW_SOURCES:
         raise ValueError("Unknown review source")
     if Path(first_path).samefile(second_path):
         raise ValueError("Supply two separate rating files")
+    if (first_sha256 is None) != (second_sha256 is None):
+        raise ValueError("Supply both recorded rating digests together")
     contents = {
         "packet": read_json_bytes(packet_path),
         "custodian": read_json_bytes(custodian_path),
@@ -179,6 +213,12 @@ def comparison(
     file_digests = {
         name: sha256(content).hexdigest() for name, content in contents.items()
     }
+    if first_sha256 is not None:
+        for name, expected in (("first", first_sha256), ("second", second_sha256)):
+            if file_digests[name] != expected:
+                raise ValueError(
+                    f"{name.capitalize()} rating digest differs from intake"
+                )
     if file_digests["custodian"] != custody_sha256:
         raise ValueError("Custodian digest differs from the recorded digest")
     custody = decode_json(contents["custodian"])
@@ -190,15 +230,13 @@ def comparison(
     packet = decode_json(contents["packet"])
     references = custody["references"]
     if (
-        type(packet["version"]) is not int
-        or packet["version"] != 1
-        or type(custody["version"]) is not int
+        type(custody["version"]) is not int
         or custody["version"] != 1
         or custody["partition"] != partition
     ):
         raise ValueError("Use a v1 claim review for the expected partition")
-    assigned = {item["item"]: item["predicate"] for item in packet["items"]}
-    if len(assigned) != len(packet["items"]) or assigned.keys() != references.keys():
+    assigned = assigned_items(packet)
+    if assigned.keys() != references.keys():
         raise ValueError("Packet and custodian items do not match")
     first, second = [
         ratings_for(decode_json(contents[name]), assigned)
@@ -212,6 +250,11 @@ def comparison(
         "transcript_source": custody["transcript_source"],
         "provider_origin_verified": False,
         "ratings_source": source,
+        **(
+            {"rating_file_commitments_checked": True}
+            if first_sha256 is not None
+            else {}
+        ),
         "human_independence_verified": False,
         "trial": custody["trial"],
         "plan_sha256": custody["plan_sha256"],
@@ -266,6 +309,10 @@ def main():
     make.add_argument("--transcript", required=True)
     make.add_argument("--trial", type=int, required=True)
     make.add_argument("--private-directory", required=True)
+    receive = subs.add_parser("intake")
+    for field in ("packet", "ratings", "packet-sha256", "out"):
+        receive.add_argument("--" + field, required=True)
+    receive.add_argument("--source", choices=REVIEW_SOURCES, required=True)
     compare = subs.add_parser("compare")
     for field in (
         "packet",
@@ -278,6 +325,8 @@ def main():
     ):
         compare.add_argument("--" + field, required=True)
     compare.add_argument("--source", choices=REVIEW_SOURCES, required=True)
+    compare.add_argument("--first-sha256")
+    compare.add_argument("--second-sha256")
     args = parser.parse_args()
     try:
         if args.command == "issue":
@@ -286,6 +335,18 @@ def main():
                 read_json(args.transcript),
                 args.trial,
                 args.private_directory,
+            )
+        elif args.command == "intake":
+            destination = Path(args.out)
+            if destination.exists() and any(
+                destination.samefile(path) for path in (args.packet, args.ratings)
+            ):
+                raise ValueError(
+                    "Intake output must be separate from the packet and ratings"
+                )
+            write_json(
+                destination,
+                intake(args.packet, args.ratings, args.packet_sha256, args.source),
             )
         else:
             result = comparison(
@@ -296,6 +357,8 @@ def main():
                 args.packet_sha256,
                 args.custodian_sha256,
                 args.source,
+                first_sha256=args.first_sha256,
+                second_sha256=args.second_sha256,
             )
             write_json(args.out, result)
     except (ValueError, KeyError, TypeError, OSError, RecursionError) as error:

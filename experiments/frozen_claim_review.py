@@ -240,6 +240,8 @@ def main():
     ):
         compare.add_argument(f"--{field}", required=True)
     compare.add_argument("--source", choices=REVIEW_SOURCES, required=True)
+    compare.add_argument("--first-sha256")
+    compare.add_argument("--second-sha256")
     args = parser.parse_args()
     try:
         if args.command == "issue":
@@ -268,6 +270,8 @@ def main():
                 args.source,
                 partition=PARTITION,
                 binding_fields=BINDINGS,
+                first_sha256=args.first_sha256,
+                second_sha256=args.second_sha256,
             )
             write_json(args.out, result)
     except (

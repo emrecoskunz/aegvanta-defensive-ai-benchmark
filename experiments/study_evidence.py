@@ -288,6 +288,12 @@ def check_review(review, manifest, acquisition, design, failed):
     )
     for name, checksum in inputs.items():
         check_sha(checksum, f"review {name}")
+    commitments = (
+        {"rating_file_commitments_checked": True}
+        if "rating_file_commitments_checked" in review
+        else {}
+    )
+    expect(review, commitments, "review")
     return {
         "ratings_source": review["ratings_source"],
         "trial": trial,
@@ -295,6 +301,7 @@ def check_review(review, manifest, acquisition, design, failed):
         "planned_slots": planned,
         "claim_count": claims,
         "human_independence_verified": False,
+        **commitments,
     }
 
 

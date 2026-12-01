@@ -24,8 +24,18 @@ Enter `supported` if the cited records jointly establish the predicate, `contrad
 
 ## Compare privately after both reviews close
 
+When a completed rating file arrives, check it against the issued packet and record its exact byte digest. Run intake separately for each return without opening the other review or the custodian file. The same intake command accepts a frozen study packet.
+
 ```sh
-python -m experiments.claim_review compare --packet private/claims-01/packet.json --custodian private/claims-01/custodian.json --first private/claims-01/reviewer-a.json --second private/claims-01/reviewer-b.json --packet-sha256 RECORDED_PACKET_SHA256 --custodian-sha256 RECORDED_CUSTODIAN_SHA256 --source declared_human --out private/claims-01/agreement.json
+python -m experiments.claim_review intake --packet private/claims-01/packet.json \
+  --ratings private/claims-01/reviewer-a.json --packet-sha256 RECORDED_PACKET_SHA256 \
+  --source declared_human --out private/claims-01/reviewer-a-intake.json
+```
+
+When comparing, use each intake receipt's `ratings_sha256` as the corresponding recorded digest. The two optional digest flags are supplied together. Intake checks assignments, judgments and rationales. Independent evidence establishes who provided the files.
+
+```sh
+python -m experiments.claim_review compare --packet private/claims-01/packet.json --custodian private/claims-01/custodian.json --first private/claims-01/reviewer-a.json --second private/claims-01/reviewer-b.json --packet-sha256 RECORDED_PACKET_SHA256 --custodian-sha256 RECORDED_CUSTODIAN_SHA256 --first-sha256 RECORDED_FIRST_SHA256 --second-sha256 RECORDED_SECOND_SHA256 --source declared_human --out private/claims-01/agreement.json
 ```
 
 Use `--source synthetic_fixture` for scripted tests, regardless of transcript provenance. The report preserves transcript and rating provenance separately. Declared human provenance still requires verification through the private study record. The report provides the three-way reviewer cross-tabulation and binary cross-tabulations of the validator against each reviewer, with raw agreement and kappa. For the binary tables, contradicted and unestablished both mean unsupported; rows are the validator and columns are the reviewer. The three-way table uses the first reviewer for rows. Inspect disagreements using the original files, document the adjudication separately and preserve both original judgments.
@@ -62,6 +72,7 @@ python -m experiments.frozen_claim_review compare \
   --custodian private/study-review/custody/custodian.json \
   --first private/rater-a.json --second private/rater-b.json \
   --packet-sha256 RECORDED_PACKET_SHA256 --custodian-sha256 RECORDED_CUSTODIAN_SHA256 \
+  --first-sha256 RECORDED_FIRST_SHA256 --second-sha256 RECORDED_SECOND_SHA256 \
   --source declared_human --out private/study-agreement.json
 ```
 

@@ -6,7 +6,7 @@ from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from experiments.claim_review import comparison, issue, prepare
+from experiments.claim_review import comparison, intake, issue, prepare
 from experiments.offline_transcripts import fixture_transcript, make_plan
 
 
@@ -140,6 +140,48 @@ class ClaimReviewTests(unittest.TestCase):
             self.assertEqual(result["claim_count"], 0)
             self.assertIsNone(result["reviewer_agreement"])
             self.assertIsNone(result["machine_comparisons"])
+
+    def test_intake_binds_each_review_before_opening_a_comparison(self):
+        with TemporaryDirectory() as tmp:
+            packet, _, first, second, packet_sha, _, source = args = self._issue(
+                Path(tmp) / "packet"
+            )
+            items = json.loads(packet.read_bytes())["items"]
+            ratings = [
+                {
+                    "item": item["item"],
+                    "judgment": "supported",
+                    "rationale": "Private draft",
+                }
+                for item in items
+            ]
+            first.write_text(json.dumps(ratings), encoding="utf-8")
+            first_receipt = intake(packet, first, packet_sha, source)
+            self.assertFalse(second.exists())
+            self.assertEqual(first_receipt["rated_claims"], len(items))
+            self.assertFalse(first_receipt["human_independence_verified"])
+            self.assertNotIn("Private draft", json.dumps(first_receipt))
+            second.write_text(json.dumps(ratings[:-1]), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "one semantic rating"):
+                intake(packet, second, packet_sha, source)
+            second.write_text(json.dumps(ratings), encoding="utf-8")
+            second_receipt = intake(packet, second, packet_sha, source)
+            pins = {
+                "first_sha256": first_receipt["ratings_sha256"],
+                "second_sha256": second_receipt["ratings_sha256"],
+            }
+            verified = comparison(*args, **pins)
+            self.assertTrue(verified["rating_file_commitments_checked"])
+            self.assertFalse(verified["human_independence_verified"])
+            self.assertNotIn("rating_file_commitments_checked", comparison(*args))
+            with self.assertRaisesRegex(ValueError, "both recorded rating digests"):
+                comparison(*args, first_sha256=pins["first_sha256"])
+            ratings[0]["rationale"] = "Changed after intake"
+            second.write_text(json.dumps(ratings), encoding="utf-8")
+            with self.assertRaisesRegex(
+                ValueError, "Second rating digest differs from intake"
+            ):
+                comparison(*args, **pins)
 
     def test_source_cli_from_plan_to_blinded_report(self):
         def cli(module, *args):
