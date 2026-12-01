@@ -1,0 +1,34 @@
+# Prepare and audit frozen study acquisition
+
+Build request bodies from the committed observations and one verified [capture plan](frozen-scoring.md#plan-normalize-and-score) for every registered model and condition. The tool runs offline and accepts observations without the reference answer artifact. It supplies bodies with no transport, credentials or spending authorization.
+
+## Prepare before observing responses
+
+Use the `study` arguments from the frozen scoring guide, including the manifest, settings, observations and calibration triplets. This example uses both conditions of one model. Supply both plans for each other registered model.
+
+```bash
+python -m experiments.frozen_acquisition prepare "${study[@]}" \
+  --plan private/standard-plan.json --plan private/grounded-plan.json \
+  --order-seed 604 --private-directory private/prepared-requests
+```
+
+Keep the preparation directory private. The command writes `schedule.json`, `requests.json` and then `receipt.json`. Record the schedule digest and the exact request-file SHA-256 from the receipt before acquisition. This ordering seed controls only the schedule and is separate from the dataset seed.
+
+The schedule stores ordered case and trial slots with model, condition and request digest. Fetch each exact adapter body from the `bodies` object in `requests.json` using the slot's `request_sha256`. Repeated slots reuse a stored body. Condition order is counterbalanced by family and trial. For multiple models the first model rotates by family and trial using a separate ranking. The two conditions of a model remain adjacent within a matched case. Changing a body or the planned ordering requires a new recorded preparation.
+
+With version 2 study settings the schedule also records the per-model output caps used for calibration. Each request digest covers the corresponding provider field. Use the [prepared request budget audit](study-budget.md#check-prepared-main-request-limits) to compare those exact bodies against the prospective limits.
+
+## Audit after collecting and normalizing responses
+
+Keep a private version 1 JSON journal with `version`, `schedule_sha256` and `records`. Copy every field from each schedule slot into its corresponding journal record. Add `started_at`, `finished_at`, `status` and `provider_request_id`. Use UTC timestamps ending in `Z`. Record missing or failed outcomes and follow the normalized transcript's request identifier rules. This audit expects nonoverlapping planned slots. Keep earlier retries and outside-plan usage in the applicable private records.
+
+```bash
+python -m experiments.frozen_acquisition audit "${study[@]}" \
+  --arm private/standard-plan.json private/standard-transcript.json \
+  --arm private/grounded-plan.json private/grounded-transcript.json \
+  --schedule private/prepared-requests/schedule.json --schedule-sha256 RECORDED_SCHEDULE_SHA256 \
+  --requests private/prepared-requests/requests.json --requests-sha256 RECORDED_REQUESTS_SHA256 \
+  --journal private/study-journal.json --out private/study-acquisition-audit.json
+```
+
+The audit rebuilds the order and exact adapter bodies, checks the journal against the complete normalized captures, and preserves failures. It reports count balance and digests without copying bodies, case IDs or provider request IDs. Authenticate timestamps, provider origin and authorization separately. Synthetic rehearsal remains a separate source kind.

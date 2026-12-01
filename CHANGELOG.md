@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- Replay saved development transcripts and normalize OpenAI Responses and Claude Messages payloads offline.
+- Compare two blinded reviewers on development decisions and on the evidence supporting individual assertions.
+- Seal a typed-claim review kit with separate custody records and attribution.
+- Compare matched prompt conditions with family-block intervals and audit a counterbalanced capture journal.
+- Report calibration threshold sensitivity under leave-one-family-out refits.
+- Reconcile saved captures with the local funding ledger and review transcripts with a digest-pinned SOC guard.
+- Exercise transcript replay and claim review in source CI, verify the public manifest and pin Node 24 actions to commit SHAs.
+
 ## 0.1.0 research preview
 
 - Added three matched variants for 30 synthetic Windows authentication and Wazuh-style scenario families.

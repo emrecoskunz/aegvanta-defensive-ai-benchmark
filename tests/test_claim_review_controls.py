@@ -1,0 +1,92 @@
+import json
+import unittest
+from collections import Counter
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from zipfile import ZipFile
+
+from aegvanta_bench.dataset import pilot_cases
+from aegvanta_bench.evidence import PREDICATES, parse_prediction, supports
+from experiments.claim_review import comparison
+from experiments.claim_review_controls import issue_packet, make_controls, sha_file
+
+
+class ClaimReviewControlTests(unittest.TestCase):
+    def test_authored_controls_are_balanced_and_use_only_local_records(self):
+        plan, transcript, controls = make_controls()
+        cases = {case.case_id: case for case in pilot_cases("development")}
+        self.assertEqual(plan["source_kind"], "synthetic_fixture")
+        self.assertEqual(len(transcript["records"]), 72)
+        self.assertEqual(
+            {assertion["predicate"] for assertion, _ in controls.values()},
+            set(PREDICATES),
+        )
+        self.assertEqual(
+            Counter(judgment for _, judgment in controls.values()),
+            {"supported": 36, "contradicted": 14, "unestablished": 22},
+        )
+        self.assertEqual(len({case.family for case in cases.values()}), 24)
+        for row in transcript["records"]:
+            case = cases[row["case_id"]]
+            assertion, judgment = controls[row["case_id"]]
+            self.assertEqual(parse_prediction(row["output"])["claims"], [assertion])
+            self.assertLessEqual(
+                set(assertion["evidence_ids"]),
+                {event["id"] for event in case.observation["evidence"]},
+            )
+            self.assertEqual(
+                supports(assertion, case.observation), judgment == "supported"
+            )
+
+    def test_zip_contains_only_review_material_and_comparison_can_run(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp) / "review"
+            archive_path = issue_packet(root)
+            custody = root / "custody"
+            manifest = json.loads((custody / "manifest.json").read_bytes())
+            self.assertEqual(manifest["reviewer_zip_sha256"], sha_file(archive_path))
+            self.assertEqual(manifest["claim_count"], 72)
+            with ZipFile(archive_path) as archive:
+                self.assertEqual(
+                    set(archive.namelist()),
+                    {
+                        "packet.json",
+                        "blank.json",
+                        "annotation.md",
+                        "claim-review.md",
+                        "ATTRIBUTION.md",
+                        "LICENSE.txt",
+                        "LICENSE-MIT.txt",
+                    },
+                )
+                self.assertIn(b"shifted timestamps", archive.read("ATTRIBUTION.md"))
+                for name in ("packet.json", "blank.json"):
+                    self.assertEqual(archive.read(name), (custody / name).read_bytes())
+                packet = json.loads(archive.read("packet.json"))
+                ratings = json.loads(archive.read("blank.json"))
+            self.assertTrue(
+                all(
+                    row["judgment"] is None and row["rationale"] == ""
+                    for row in ratings
+                )
+            )
+            authored = json.loads((custody / "authored-controls.json").read_bytes())
+            self.assertEqual({item["item"] for item in packet["items"]}, set(authored))
+
+            for row in ratings:
+                row["judgment"] = authored[row["item"]]["authored_judgment"]
+                row["rationale"] = "Scripted control rehearsal"
+            first, second = root / "fixture-a.json", root / "fixture-b.json"
+            for dest in (first, second):
+                dest.write_text(json.dumps(ratings), encoding="utf-8")
+            result = comparison(
+                custody / "packet.json",
+                custody / "custodian.json",
+                first,
+                second,
+                manifest["shared_file_sha256"]["packet.json"],
+                manifest["custodian_sha256"],
+                "synthetic_fixture",
+            )
+            self.assertEqual(result["reviewer_agreement"]["agreement_count"], 72)
+            self.assertFalse(result["human_independence_verified"])

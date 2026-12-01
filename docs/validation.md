@@ -14,6 +14,77 @@ The two folds have distinct family and evidence IDs. Families still reuse a smal
 
 The calibration fold contains five permitting families and one restricting family. Dropping that one family leaves zero restricting complete cases. Report per-class support, pre-threshold metrics and achieved coverage. The 10% empirical selective-risk rule provides no population error guarantee. The historical 90/90 result measures consistency with a simplified rubric. A real event ID on a compromise assertion still fails semantic entailment. The negative mock fixture exposes this failure.
 
+## Matched development evidence joins
+
+```sh
+python -m experiments.evidence_join_controls --provider baseline --out runs/evidence-joins.json
+```
+
+The published development observations expose a record-count cue. All eight observations with three Wazuh control records require escalation. A rule that takes the first Wazuh state without joining it to the logon gets 13 of 24 complete observations correct. Taking the last yields 15 of 24. These descriptive counts come from the released development set alone.
+
+The diagnostic derives four sets of matched triples from its 24 complete development observations. Each triple keeps the number of records, ordered record IDs, policy states and handoff constant. It changes which permitting, restricting or nonapplicable record matches the logon on the actor, host, logon type or validity interval. The varied fields also keep their value multisets fixed. Each triple requires one benign decision, one escalation and one abstention. A rule giving the same valid decision across a triple gets exactly one of three correct. The separate pilot rubric implementation checks the authored expected outcomes, and the evaluator checks support separately from decision accuracy.
+
+Use `--provider mock` to exercise the poor scripted fixture. The groups share 24 source families across axes. They are designed controls for the development rubric and supply neither 288 independent observations nor a model performance result. Keep reports separate from the preregistered study and from calibration. The command reads the integrity-listed public development file and uses no provider API.
+
+To prepare a blinded human check of these controls, issue a review from a fresh checkout directory.
+
+```sh
+python -m experiments.evidence_join_review --private-directory private/join-review
+```
+
+The issuer randomly assigns each of the 24 source families to one review item, with two items per join axis and expected decision combination. The reviewer kit remaps event and principal identifiers, shifts timestamps and shuffles record order. It excludes the join axes, decisions, source-family mappings, and expected citations. Distribute only the issued ZIP to each authorized reviewer. Keep the issuance receipt and key private. Compare and score returned files with the existing [case-level annotation tools](annotation.md#paired-agreement-and-adjudication), using the packet digest in the receipt. Document prior exposure and reviewer independence separately. Publicly described source patterns can still be recognized.
+
+### Compare saved responses on the matched controls
+
+The same controls support a separate offline contrast of two saved conditions for one model. Build and record distinct plans before acquisition. A complete pair accounts for 576 request slots per repeat across both arms, irrespective of whether any results are available. This example prepares synthetic requests and runs no acquisition.
+
+```sh
+python -m experiments.evidence_join_capture plan --source-kind synthetic_fixture --capture-id joins-standard --provider openai --model fixture-only --condition standard --repeats 2 --output-token-cap 256 --out runs/joins-standard-plan.json
+python -m experiments.evidence_join_capture plan --source-kind synthetic_fixture --capture-id joins-grounded --provider openai --model fixture-only --condition grounded --repeats 2 --output-token-cap 256 --out runs/joins-grounded-plan.json
+python -m experiments.evidence_join_capture requests --plan runs/joins-standard-plan.json --out runs/joins-standard-requests.json
+python -m experiments.evidence_join_capture requests --plan runs/joins-grounded-plan.json --out runs/joins-grounded-requests.json
+```
+
+Use the [saved native capture layout](offline-transcripts.md#import-an-existing-provider-export). Record a raw body or a null response for every case and repeat. The `requests` artifact contains the exact outbound adapter bodies indexed by case ID. Keep the case ID outside the request body and reserve `provider_export` for captures from separately authorized collection. Preserve the exact capture bytes and their SHA-256 digests.
+
+```sh
+python -m experiments.evidence_join_capture compare --standard runs/joins-standard-plan.json runs/joins-standard-capture.json STANDARD_CAPTURE_SHA256 --grounded runs/joins-grounded-plan.json runs/joins-grounded-capture.json GROUNDED_CAPTURE_SHA256 --out runs/joins-comparison.json
+```
+
+The comparison requires supported citations for all three decisions to count a triple as supported. Unsupported claims are measured separately. Missing, refused or malformed outcomes remain in the case and triple denominators. The report includes per-axis counts and paired percentile intervals over source families, with all axes, variants and repeats retained together. This exploratory contrast uses authored public development controls. Report scripted results using their fixture provenance and keep the contrast separate from the registered final study.
+
+For ordered acquisition, prepare the schedule from the two plans before saving any responses.
+
+```sh
+python -m experiments.evidence_join_capture schedule --standard-plan runs/joins-standard-plan.json --grounded-plan runs/joins-grounded-plan.json --order-seed 604 --out runs/joins-schedule.json
+```
+
+Record the canonical schedule digest printed by this command. The schedule keeps the two conditions adjacent for every case. It balances which condition goes first across source families and reverses that order on alternate repeats. Follow the [version 1 journal format](acquisition-order.md) and retain every scheduled slot, including failures. Add `--schedule runs/joins-schedule.json RECORDED_SCHEDULE_DIGEST --journal runs/joins-journal.json` to `compare` to verify the recorded order, request digests, outcomes, identifiers and nonoverlapping UTC timestamps against the saved captures. The report records whether the optional local comparison was performed by including the `acquisition_order` section. Provider origin, journal timestamp authenticity and spending authorization require separate evidence.
+
+## Threshold-fit sensitivity
+
+From the source checkout, run `python -m experiments.calibration_sensitivity --provider baseline --out runs/baseline-threshold-sensitivity.json` or select `--provider mock`. This offline diagnostic uses only the six public calibration families. It reports unthresholded decisions, the in-sample fit and score, and six leave-one-family-out refits. Every refit excludes all variants of the omitted family. The pooled result uses each omitted row once and divides counts by their respective denominators. Each fold reports its escalation support, so a fit with zero restricting families remains visible. A null threshold defers every case. Recall and rate are null for zero eligible cases.
+
+Escalation recall measures correct accepted escalations among all escalation-required rows. A false benign closure is an accepted benign decision on such a row. A deferral includes invalid responses, explicit abstentions and below-threshold decisions. Record these outcomes separately. The cross-fitted estimate uses the same small authored pilot and provides a sensitivity check of threshold selection. It cannot certify population-level risk or substitute for the independent final test.
+
+## Escalation-family support in saved calibration captures
+
+Run the analysis with the plan and transcript from the [saved calibration example](offline-transcripts.md#fit-and-verify-a-saved-calibration-cutoff).
+
+```sh
+python -m experiments.calibration_family_risk --calibration-plan runs/calibration-plan.json --calibration-transcript runs/calibration.json --out runs/calibration-family-risk.json
+```
+
+The diagnostic counts a family as a false closure if any escalation-required variant or repeat receives an accepted benign decision. It separately counts families with at least one correct accepted escalation and no false closure, and families where every required slot was deferred. Failed or invalid outputs stay in their assigned slots and cannot count as successful escalations. Keep the repeat budget fixed when interpreting this family-level outcome.
+
+The fixed exploratory grid contains cutoffs 0.00, 0.50, 0.70, 0.80, 0.90 and 0.95. One-sided Clopper–Pearson limits use a Bonferroni adjustment for these six cutoffs within each arm. This computation assumes independent and identically distributed escalation families. The pilot consists of authored scenarios and does not establish that assumption. Even zero false closures among the pilot's one escalation family gives an adjusted upper bound of about 99.2%. With zero observed closures, at least 46 independent escalation families would be needed to reach the illustrative 10% limit on this grid. Widening the repeat count cannot add independent families. Always interpret low closure counts alongside deferral.
+
+The command reads only the public calibration partition and reports capture provenance. It leaves the preregistered cutoff rule and study endpoints unchanged. The illustrative 10% bound targets false closures per family and differs from the preregistered empirical selective error per accepted prediction.
+
 The machine-readable preview protocol fixes the primary and companion endpoints, interval procedure, candidate model IDs and two distinct study sizes before any real-model run. Versioned prompt text ships in the package. A release timestamp provides public provenance; it does not establish third-party registration. [Protocol](../aegvanta_bench/prereg-v1.json) · [Prompts](../aegvanta_bench/prompts-v1.json)
+
+The runtime protocol digest covers the packaged Python and JSON files. A source change can produce a different digest even when the data integrity manifest and prompt and metric definitions match. Keep the evaluator revision with the freeze and run an existing locked evaluation with its matching revision. The threshold-fit diagnostic lives outside that digest and publishes its own input protocol and data digests.
+
+A coordinator can prepare [blinded typed-claim controls](claim-control-method.md) for a paired human review of reference validity and semantic support.
 
 For offline repeats run `python -m aegvanta_bench run --provider mock --repeats 3 --out runs/mock-three.json`. The first trial has the standard report layout. Later trials retain their rows and metrics. The confidence intervals resample entire families with all their repeats and variants. Percentile limits can collapse for constant outcomes, and six families yield unstable limits. Repeating a deterministic fixture adds no independent evidence. Use distinct experiment records, model snapshots, prompt digests and funding attribution for future real-model trials. Independently review evidence semantics before freezing the final protocol.

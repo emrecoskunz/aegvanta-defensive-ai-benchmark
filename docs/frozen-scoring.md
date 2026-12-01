@@ -1,0 +1,74 @@
+# Offline scoring for a frozen provider study
+
+The designated evaluator can score saved captures in a private workspace after the [study manifest](study-manifest.md) is verified. The source companion has an observation-only planning and normalization path and a separate scoring path that joins the reference file. The commands do not send requests, generate a held-out corpus, read a seed, post receipts or grant spending authorization.
+
+## Prepare the evaluator artifacts
+
+Use the [private custodian exporter](custodian-export.md) to write and verify the separate files. Its rehearsal uses public templates and accepts no seed file.
+
+The custodian records SHA-256 over the exact bytes of two version 1 UTF-8 JSON documents. Both use the keys `version`, `profile` and `cases` at the top level. Their case arrays have different fields.
+
+| Private artifact | Fields in each case |
+| --- | --- |
+| Observations | `case_id`, `family`, `variant`, and the benchmark's `observation` object |
+| References | `case_id`, `label`, and `required_ids` as an array of local evidence IDs |
+
+Retain the exact bytes used to create the manifest commitments. Before planning, the observation-only check verifies that the complete and misleading variants share evidence, that the missing variant omits only the applicable control and that evidence IDs are unique across families. For declared provider exports, the observed logon type, control and distractor roles must match each family's registered design for that provider. Synthetic rehearsals use unregistered family IDs and stay labeled synthetic. The scoring join also checks that every reference citation resolves within its own case.
+
+The observation loader checks the generated Windows and Wazuh record fields and values before planning requests or issuing review packets. It rejects additional fields, unknown handoff text, malformed synthetic principals, invalid timestamps and duplicate local evidence IDs even when the file matches its committed digest. The acquisition path keeps the original accepted values. The blinded review projects only the fields needed by the evidence rubric.
+
+Before scoring, the join independently applies the observation rubric also used in the pilot audit. The reference decision and required citation set must match that reading of the original observation. A consistent change to both matched labels, or a replacement citation that happens to resolve locally, is rejected even if the modified reference bytes are committed. This check uses the defined synthetic policy and does not replace independent human adjudication. The scoring source is pinned by the manifest. Reproduce older manifests with their recorded evaluator revision.
+
+Keep observations, references, plans and raw captures private. Supply the public pilot calibration plan, normalized transcript and fit receipt for every registered arm when verifying the manifest. Store output in a private review location until authorized to disclose it.
+
+## Plan, normalize and score
+
+The example uses the two conditions of the OpenAI profile. For Anthropic, pass a calibration triplet and one plan and transcript pair for each condition of both models. Set `model` to the exact model ID in the manifest.
+
+```bash
+study=(
+  --manifest private/study-manifest.json
+  --settings private/study-settings.json
+  --observations private/observations.json
+  --calibration private/standard-cal-plan.json private/standard-cal-transcript.json private/standard-fit.json
+  --calibration private/grounded-cal-plan.json private/grounded-cal-transcript.json private/grounded-fit.json
+)
+python -m experiments.frozen_study plan "${study[@]}" \
+  --capture-id study-standard --model "$model" --condition standard \
+  --out private/standard-plan.json
+
+python -m experiments.frozen_study normalize "${study[@]}" \
+  --plan private/standard-plan.json --capture private/standard-provider-capture.json \
+  --out private/standard-transcript.json
+```
+
+Repeat those steps for the grounded condition with a distinct capture ID. The adapter constructs requests from observations alone. Each plan stores the exact request digest for every case, and the normalizer checks saved request bodies against that plan. Use the [saved capture format](offline-transcripts.md#import-an-existing-provider-export). Capture acquisition, authorization and proof of provider origin remain separate.
+
+Use [frozen acquisition preparation](frozen-acquisition.md) to materialize the exact request bodies and record a counterbalanced schedule. The acquisition audit checks the declared journal against the captured outcomes.
+
+To report acquisition failures separately from decision-quality errors, run `python -m experiments.frozen_study failure-counts` with the same study, arm plan and capture arguments. Add `--capture-sha256` with the separately recorded raw file digest and `--transcript` with the normalized arm transcript. This observation-only command reports the supported [terminal metadata categories](offline-transcripts.md#audit-reported-failure-reasons), including provider-declared output-token truncation.
+
+Compare acquisition failures across the matched prompt conditions with the same `study` arguments. Supply one plan, transcript, raw capture and separately recorded raw SHA-256 for every registered model and condition. Saved response body IDs must be unique across all included main arms.
+
+```bash
+python -m experiments.frozen_failure_comparison "${study[@]}" \
+  --arm private/standard-plan.json private/standard-transcript.json private/standard-provider-capture.json STANDARD_SHA256 \
+  --arm private/grounded-plan.json private/grounded-transcript.json private/grounded-provider-capture.json GROUNDED_SHA256 \
+  --out private/paired-failures.json
+```
+
+The exploratory report compares all failures, declared output-token truncation and missing saved responses for each exact model. Each rate uses all scheduled attempts in its condition. The four pair counts show whether an outcome appeared in both conditions, either condition alone, or neither for the same case and trial. Deltas are grounded minus standard. The 95% percentile bootstrap resamples families with their full set of variants, repeats and matched outcomes. An interval can collapse to zero when a failure type is absent throughout the observed cohort. The report works from the observation file and contains aggregate counts and artifact digests. Provider origin and reference-based scoring have their own verification steps.
+
+```bash
+python -m experiments.frozen_study score "${study[@]}" \
+  --references private/references.json \
+  --arm private/standard-plan.json private/standard-transcript.json \
+  --arm private/grounded-plan.json private/grounded-transcript.json \
+  --out private/study-score.json
+```
+
+The scorer verifies the manifest and both artifact hashes, then requires one record for every planned case and repeat. It counts failures and malformed outputs in their denominators. It applies each cutoff from the pilot calibration receipt and reports coverage, selective risk, false benign closures and deferred escalations. Standard and grounded comparisons keep all variants and repeats together in each family bootstrap block. It reports counts and intervals without raw model outputs, evidence or case IDs. Review provider origin, custody and evidence semantics independently before interpreting a declared final result.
+
+The [blinded semantic review](claim-review.md#blinded-review-for-a-frozen-study) uses a committed family sample and the saved captures. It runs with observations and leaves the reference answers in private custody.
+
+Use the [report-link verifier](study-evidence.md) to check the exact scoring, acquisition, failure and budget outputs together.

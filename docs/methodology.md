@@ -24,7 +24,13 @@ The event envelopes use selected Windows fields and a fictional Wazuh custom dec
 
 Use development families for prompt work and the six calibration families to fit the confidence threshold. The acceptable empirical selective error is predeclared as 0.10. Among observed confidence cutoffs that satisfy it, select the one accepting the most decisive predictions. If none qualifies, the policy defers all cases. Coverage and risk are scored separately from the original three-class predictions. Calibration-fold performance is in-sample for that cutoff.
 
+Fit a model's cutoff from its [saved calibration capture](offline-transcripts.md#fit-and-verify-a-saved-calibration-cutoff) under the exact model, prompt condition and protocol intended for subsequent evaluation. Retain the fit receipt with the experiment record. Transfer to development is an exploratory diagnostic.
+
 Before final evaluation, retain the exact protocol hash, condition, evaluator revision, model ID, budget, rates, repeat count and date in the relevant study record. Use a separate private random seed of at least 32 bytes per study. A designated evaluator keeps the seed and detailed final outputs out of prompt development. The offline harness supports the following commands for final evaluation after the study freeze.
+
+Derive call counts and an optional cost estimate for each provider with the [prospective budget planner](study-budget.md). It uses public profile metadata without loading study cases.
+
+Build and verify a separate [provider study manifest](study-manifest.md) for the saved pilot calibration, registered prompts and metrics, and declared private data commitments. The manifest supports local reproducibility checks before final collection.
 
 ```sh
 python -m aegvanta_bench freeze --profile anthropic --provider baseline --condition grounded --seed-file private/study.seed --out private/freeze.json
@@ -40,6 +46,8 @@ Use the corresponding `openai` profile for its independent allocation. The runne
 - A supported decision matches the reference and includes the required supported claim and evidence IDs. Its denominator is all cases. Abstention precision and recall evaluate the insufficient-evidence class. Coverage is the fraction of all cases with a valid decisive prediction. Selective risk is the error fraction among those predictions.
 - Confidence measures the probability that the selected three-class decision is correct, including a decision to abstain. The top-label Brier score averages squared error against this binary correctness indicator. ECE uses ten equal-width bins weighted by valid response count. The final bin includes 1.0. The report exposes counts and bin means.
 - Matched comparisons count complete-to-misleading flips, correct-to-wrong transitions and decisive-to-abstain transitions after evidence removal. Compare conditions and repeats within the same family. For future inference, resample families as clusters. Report paired effects with uncertainty, all missing responses and negative results. Ninety pilot rows represent thirty family clusters.
+
+The [development decision-gate diagnostic](development-decision-gate.md) applies the same pilot cutoff with and without an additional typed-claim check. It reports changes to coverage, unsupported accepted outputs and escalation recall on the same planned development slots. It is exploratory and leaves the registered endpoints and fitted policy unchanged.
 
 ## Limits and review
 
