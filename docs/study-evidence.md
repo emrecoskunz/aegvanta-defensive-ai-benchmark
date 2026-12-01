@@ -43,4 +43,13 @@ When a [frozen semantic review comparison](claim-review.md) exists, add `--revie
 
 All comparisons must match the manifest and ordered capture plan and transcript digests. The receipt records the ratings source, sample size and claim count. When the comparison checked both recorded rating digests, the receipt carries that result. Item aliases, ratings and rationales stay in the private review files. The receipt checks the declared sampling scope. Membership of individual sampled families and reviewer independence remain in the private acquisition and review records.
 
+An authorized custodian can also recompute that comparison from the original issued packet and two returned rating files. Supply the separately recorded digest of the [original issue receipt](claim-review.md#blinded-review-for-a-frozen-study), in addition to the review and its committed plan.
+
+```bash
+--review-issue private/issue-receipt.json ISSUE_RECEIPT_SHA256 \
+--replay-review private/packet.json private/custodian.json private/first.json private/second.json
+```
+
+The command checks that the issue receipt and comparison commit to the same packet, custodian and sampling plan. It then recomputes the agreement, family intervals and disagreement record and compares the complete canonical report. The study receipt records the resulting content digest and the successful issue link. The comparison retains the declared ratings source. Reviewer independence requires separate evidence.
+
 The receipt records file digests, planned slots and the reported budget or coverage status. Without replay it reads the manifest, supplied report files and optional sampling plan. Keep the original observations, references, captures and ledger under their existing custody controls. Separate verification is required for source authenticity, billing, human review and execution authorization. A consistent receipt can still report incomplete receipt coverage or a budget estimate above the supplied amount.

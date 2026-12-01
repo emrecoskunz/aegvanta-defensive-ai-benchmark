@@ -19,8 +19,10 @@ from experiments.calibration_family_risk import (
     FAMILY_PAIR_INTERVAL,
     FAMILY_STATUSES,
 )
+from experiments.claim_review import comparison as compare_ratings
 from experiments.frozen_acquisition import METHOD
 from experiments.frozen_acquisition import audit as audit_acquisition
+from experiments.frozen_claim_review import BINDINGS as REVIEW_BINDINGS
 from experiments.frozen_claim_review import PARTITION as REVIEW_PARTITION
 from experiments.frozen_claim_review import validate_review_plan
 from experiments.frozen_failure_comparison import report_study as compare_failures
@@ -48,7 +50,7 @@ from experiments.study_manifest import (
 )
 
 REQUIRED_REPORTS = ("manifest", "acquisition", "score", "failures", "budget")
-OPTIONAL_REPORTS = ("usage", "review", "review_plan")
+OPTIONAL_REPORTS = ("usage", "review", "review_plan", "review_issue")
 ARM_DIGESTS = ("plan_sha256", "transcript_sha256")
 PAIRED_FAMILY_OUTCOMES = "exploratory_fixed_cutoff_family_outcomes"
 
@@ -501,6 +503,56 @@ def replay_content_sha(recorded, rebuilt, role):
     return sha256(content).hexdigest()
 
 
+def check_review_issue(issue, review):
+    role = "review issue receipt"
+    object_with_fields(
+        issue,
+        set(REVIEW_BINDINGS)
+        | {
+            "version",
+            "packet_sha256",
+            "blank_sha256",
+            "custodian_sha256",
+            "human_independence_verified",
+        },
+        role,
+    )
+    expect(
+        issue,
+        {
+            "version": 1,
+            **{field: review[field] for field in REVIEW_BINDINGS},
+            "packet_sha256": review["file_sha256"]["packet"],
+            "custodian_sha256": review["file_sha256"]["custodian"],
+            "human_independence_verified": False,
+        },
+        role,
+    )
+    check_sha(issue["blank_sha256"], "review issue blank template")
+
+
+def replay_review_content(recorded, issue, paths):
+    ratings = (
+        {
+            f"{name}_sha256": recorded["file_sha256"][name]
+            for name in ("first", "second")
+        }
+        if "rating_file_commitments_checked" in recorded
+        else {}
+    )
+    rebuilt = compare_ratings(
+        *paths,
+        issue["packet_sha256"],
+        issue["custodian_sha256"],
+        recorded["ratings_source"],
+        partition=REVIEW_PARTITION,
+        binding_fields=REVIEW_BINDINGS,
+        include_family_intervals="family_cluster_agreement" in recorded,
+        **ratings,
+    )
+    return replay_content_sha(recorded, rebuilt, "semantic review")
+
+
 def verify_acquisition_replay(
     manifest, cohort, captures, sources, *, reports, acquisition_inputs, raw_captures
 ):
@@ -580,7 +632,9 @@ def verify_score_replay(
     return verified
 
 
-def verify_reports(documents, *, replay=None, acquisition_replay=None):
+def verify_reports(
+    documents, *, replay=None, acquisition_replay=None, review_replay=None
+):
     if acquisition_replay is not None and replay is None:
         raise ValueError("Acquisition replay requires score replay inputs")
     reports, hashes = read_pinned(documents)
@@ -665,6 +719,20 @@ def verify_reports(documents, *, replay=None, acquisition_replay=None):
         if "review" in reports
         else None
     )
+    issue = reports.get("review_issue")
+    if issue is not None:
+        if review is None or sampling_plan is None:
+            raise ValueError(
+                "Supply the semantic review and its committed plan with the issue receipt"
+            )
+        check_review_issue(issue, reports["review"])
+        review["issue_receipt_link_verified"] = True
+    if review_replay is not None:
+        if issue is None:
+            raise ValueError("Semantic review replay requires the pinned issue receipt")
+        review["review_content_sha256"] = replay_review_content(
+            reports["review"], issue, review_replay
+        )
     related = (
         {**acquisition_replay, "reports": reports}
         if acquisition_replay is not None
@@ -734,6 +802,9 @@ def main():
         metavar=("SCHEDULE", "REQUESTS", "JOURNAL", "ASSUMPTIONS"),
     )
     parser.add_argument("--replay-raw-capture", action="append", metavar="CAPTURE")
+    parser.add_argument(
+        "--replay-review", nargs=4, metavar=("PACKET", "CUSTODIAN", "FIRST", "SECOND")
+    )
     parser.add_argument("--out", required=True)
     args = parser.parse_args()
     replay = {
@@ -755,6 +826,12 @@ def main():
         parser.error(
             "--replay-acquisition and --replay-raw-capture require all score replay options"
         )
+    if args.replay_review and not all(
+        (args.review, args.review_plan, args.review_issue)
+    ):
+        parser.error(
+            "--replay-review requires --review, --review-plan and --review-issue"
+        )
     try:
         documents = {
             role: (read_json_bytes(pair[0]), pair[1])
@@ -769,6 +846,7 @@ def main():
                 acquisition_replay=acquisition_replay
                 if args.replay_acquisition
                 else None,
+                review_replay=args.replay_review,
             ),
         )
     except (

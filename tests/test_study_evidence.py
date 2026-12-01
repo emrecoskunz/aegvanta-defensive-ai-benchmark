@@ -241,6 +241,41 @@ def review_fixture(reports, source="synthetic_fixture"):
 
 
 class StudyEvidenceTests(unittest.TestCase):
+    def test_review_replay_requires_a_bound_issue_receipt_before_opening_review_inputs(
+        self,
+    ):
+        plan = {"version": 1, "trial": 2, "families": 2, "sampling_seed": 604}
+        reports = report_fixture("openai", review_plan=plan)
+        review = review_fixture(reports)
+        reports.update(review=review, review_plan=plan)
+        nonexistent = (
+            "packet-absent",
+            "custody-absent",
+            "first-absent",
+            "second-absent",
+        )
+        with self.assertRaisesRegex(ValueError, "requires the pinned issue receipt"):
+            verify_reports(pin(reports), review_replay=nonexistent)
+        issue = {
+            "version": 1,
+            "study_manifest_sha256": review["study_manifest_sha256"],
+            "review_plan_sha256": review["review_plan_sha256"],
+            "sampled_families": review["sampled_families"],
+            "packet_sha256": review["file_sha256"]["packet"],
+            "custodian_sha256": review["file_sha256"]["custodian"],
+            "blank_sha256": digest("blank-file"),
+            "human_independence_verified": False,
+        }
+        reports["review_issue"] = issue
+        linked = verify_reports(pin(reports))
+        self.assertTrue(linked["semantic_review"]["issue_receipt_link_verified"])
+        self.assertNotIn("review_content_sha256", linked["semantic_review"])
+        issue["packet_sha256"] = digest("unrelated-packet")
+        with self.assertRaisesRegex(
+            ValueError, "issue receipt disagrees on packet_sha256"
+        ):
+            verify_reports(pin(reports), review_replay=nonexistent)
+
     def test_acquisition_replay_rejects_a_report_that_disagrees_with_its_source(self):
         manifest, calibration, observations, _ = build_fixture("openai")
         cohort = load_observations(observations, manifest)
