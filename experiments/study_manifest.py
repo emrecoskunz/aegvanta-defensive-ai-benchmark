@@ -9,7 +9,7 @@ from itertools import product
 from pathlib import Path
 
 from aegvanta_bench.__main__ import write_json
-from aegvanta_bench.dataset import CONFIG, digest, pilot_cases
+from aegvanta_bench.dataset import CONFIG, canonical, digest, pilot_cases
 from aegvanta_bench.providers import PROMPTS
 from aegvanta_bench.run import protocol_hash
 from experiments.capture_calibration import fit_capture
@@ -244,6 +244,21 @@ def observation_identities(rows):
     return identities
 
 
+def observation_contents(rows):
+    contents = set()
+    for row in rows:
+        observation = row["observation"]
+        events = [
+            {key: value for key, value in event.items() if key != "id"}
+            for event in observation["evidence"]
+        ]
+        # An unverified handoff and record order do not change the underlying telemetry.
+        contents.add(
+            digest(observation["control_in_scope"], sorted(events, key=canonical))
+        )
+    return contents
+
+
 def check_observation_separation(manifests, paths):
     # The observation verifier shares manifest validation with frozen scoring.
     from experiments.frozen_study import load_observations
@@ -263,18 +278,19 @@ def check_observation_separation(manifests, paths):
                 "Observations require the registered provider study designs"
             )
 
-    pilot = observation_identities(
-        [
-            {
-                "family": case.family,
-                "case_id": case.case_id,
-                "observation": case.observation,
-            }
-            for partition in ("development", "calibration")
-            for case in pilot_cases(partition)
-        ]
-    )
+    pilot_rows = [
+        {
+            "family": case.family,
+            "case_id": case.case_id,
+            "observation": case.observation,
+        }
+        for partition in ("development", "calibration")
+        for case in pilot_cases(partition)
+    ]
+    pilot = observation_identities(pilot_rows)
+    pilot_contents = observation_contents(pilot_rows)
     checked = {}
+    contents_by_profile = {}
     seen = {kind: set() for kind in pilot}
     for (profile, manifest), path in zip(manifests.items(), paths, strict=True):
         rows = load_observations(read_json_bytes(path), manifest)
@@ -293,6 +309,7 @@ def check_observation_separation(manifests, paths):
             if values & seen[kind]:
                 raise ValueError(f"Provider studies reuse an observation {kind} ID")
             seen[kind].update(values)
+        contents_by_profile[profile] = observation_contents(rows.values())
         checked[profile] = {
             "observations_sha256": manifest["settings"]["custody"][
                 "observations_sha256"
@@ -300,12 +317,32 @@ def check_observation_separation(manifests, paths):
             "family_count": family_count,
             "case_count": len(identities["case"]),
             "distinct_evidence_ids": len(identities["evidence"]),
+            "distinct_observation_contents": len(contents_by_profile[profile]),
         }
+    pilot_overlap = {
+        f"{profile}_public_pilot": len(contents & pilot_contents)
+        for profile, contents in contents_by_profile.items()
+    }
+    between_studies = len(
+        contents_by_profile["openai"] & contents_by_profile["anthropic"]
+    )
+    if source_kind == "provider_export":
+        if any(pilot_overlap.values()):
+            raise ValueError("Study observations repeat public pilot content")
+        if between_studies:
+            raise ValueError("Provider studies repeat observation content")
     return {
         "source_kind": source_kind,
         "registered_family_membership_verified": source_kind == "provider_export",
         "observation_identifiers_disjoint": True,
         "disjoint_from_public_pilot_identifiers": True,
+        "observation_content_disjoint": not (
+            any(pilot_overlap.values()) or between_studies
+        ),
+        "observation_content_overlap_counts": {
+            **pilot_overlap,
+            "between_studies": between_studies,
+        },
         "provider_origin_verified": False,
         "reference_files_read": False,
         "private_seeds_read": False,

@@ -72,14 +72,14 @@ def rehearsal_observations(path, profile, families):
     return json.loads(raw)
 
 
-def manifest_for_observations(path, profile):
-    settings = settings_for(profile)
+def manifest_for_observations(path, profile, kind="synthetic_fixture"):
+    settings = settings_for(profile, kind)
     settings["custody"]["observations_sha256"] = sha256(path.read_bytes()).hexdigest()
     return build_manifest(settings, calibration_sources(settings))
 
 
 class ObservationSeparationTests(unittest.TestCase):
-    def test_proves_only_identifier_separation_for_full_rehearsals(self):
+    def test_reports_rehearsal_content_reuse_despite_disjoint_identifiers(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)
             paths = [root / "openai.json", root / "anthropic.json"]
@@ -104,6 +104,15 @@ class ObservationSeparationTests(unittest.TestCase):
             self.assertEqual(proof["source_kind"], "synthetic_fixture")
             self.assertTrue(proof["observation_identifiers_disjoint"])
             self.assertTrue(proof["disjoint_from_public_pilot_identifiers"])
+            self.assertFalse(proof["observation_content_disjoint"])
+            self.assertEqual(
+                proof["observation_content_overlap_counts"],
+                {
+                    "openai_public_pilot": 48,
+                    "anthropic_public_pilot": 48,
+                    "between_studies": 48,
+                },
+            )
             self.assertFalse(proof["registered_family_membership_verified"])
             for profile, count in (("openai", 180), ("anthropic", 120)):
                 item = proof["profiles"][profile]
@@ -112,6 +121,63 @@ class ObservationSeparationTests(unittest.TestCase):
                 self.assertGreater(item["distinct_evidence_ids"], 0)
             serialized = json.dumps(result)
             self.assertNotRegex(serialized, r"[CEF]-[0-9a-f]{12}")
+
+    def test_studies_refuse_copied_content_even_if_evidence_ids_and_order_differ(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            paths = [root / "openai.json", root / "anthropic.json"]
+            plans = (("openai", 180), ("anthropic", 120))
+            rows = [
+                rehearsal_observations(path, profile, count)["cases"]
+                for path, (profile, count) in zip(paths, plans, strict=True)
+            ]
+            manifests = [
+                manifest_for_observations(path, profile, "provider_export")
+                for path, (profile, _) in zip(paths, plans, strict=True)
+            ]
+            renamed = json.loads(
+                json.dumps(rows)
+                .replace("sim-user-", "fixture-user-")
+                .replace("sim-host-", "fixture-host-")
+            )
+            for row in renamed[1]:
+                row["observation"]["evidence"].reverse()
+            # Isolate the cross-file check from registered family allocation.
+            # These are public development templates with fresh synthetic IDs.
+            for source, expected in (
+                (rows, "Study observations repeat public pilot content"),
+                (renamed, "Provider studies repeat observation content"),
+            ):
+                with self.subTest(expected=expected):
+                    cohorts = [
+                        {row["case_id"]: row for row in cohort} for cohort in source
+                    ]
+                    with (
+                        patch(
+                            "experiments.frozen_study.load_observations",
+                            side_effect=cohorts,
+                        ),
+                        self.assertRaisesRegex(ValueError, expected),
+                    ):
+                        check_separation(*manifests, observation_paths=paths)
+
+            distinct = json.loads(
+                json.dumps(renamed[1]).replace("fixture-host-", "other-fixture-host-")
+            )
+            with patch(
+                "experiments.frozen_study.load_observations",
+                side_effect=[
+                    {row["case_id"]: row for row in renamed[0]},
+                    {row["case_id"]: row for row in distinct},
+                ],
+            ):
+                proof = check_separation(*manifests, observation_paths=paths)[
+                    "observation_separation"
+                ]
+            self.assertTrue(proof["observation_content_disjoint"])
+            self.assertEqual(
+                set(proof["observation_content_overlap_counts"].values()), {0}
+            )
 
     def test_distinct_commitments_cannot_hide_a_reused_identifier(self):
         with TemporaryDirectory() as directory:
