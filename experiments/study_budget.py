@@ -41,7 +41,7 @@ def nonnegative_decimal(value):
     return amount
 
 
-def exact_costs(terms_by_model):
+def exact_costs(terms_by_model, *, denominator=1_000_000):
     terms = [
         (tokens, rate)
         for model_terms in terms_by_model.values()
@@ -61,7 +61,7 @@ def exact_costs(terms_by_model):
         context.traps[Inexact] = True
         amounts = {
             model: sum((tokens * rate for tokens, rate in model_terms), Decimal(0))
-            / Decimal(1_000_000)
+            / Decimal(denominator)
             for model, model_terms in terms_by_model.items()
         }
         return amounts, sum(amounts.values(), Decimal(0))

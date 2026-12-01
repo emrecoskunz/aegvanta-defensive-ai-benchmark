@@ -41,11 +41,13 @@ COMPANION_SOURCES = (
     "claim_review.py",
     "frozen_claim_review.py",
     "frozen_study.py",
+    "frozen_usage.py",
     "offline_transcripts.py",
     "paired_comparison.py",
     "provider_capture.py",
     "study_budget.py",
     "study_manifest.py",
+    "usage_reconciliation.py",
 )
 
 

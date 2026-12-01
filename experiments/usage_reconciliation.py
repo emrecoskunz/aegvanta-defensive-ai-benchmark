@@ -77,6 +77,14 @@ def inspect_receipt(row, provider, request_id, model, expected_program):
     return "matched", amount
 
 
+def match_receipt(receipts, provider, request_id, model, program):
+    if request_id is None:
+        return "no_request_id", None
+    if request_id not in receipts:
+        return "missing_receipt", None
+    return inspect_receipt(receipts[request_id], provider, request_id, model, program)
+
+
 def reconcile(plan, transcript, database, program):
     verify_plan(plan)
     if plan["source_kind"] != "provider_export":
@@ -101,14 +109,7 @@ def reconcile(plan, transcript, database, program):
     subtotal = Decimal(0)
     for row in records:
         request_id = row["provider_request_id"]
-        if request_id is None:
-            status, amount = "no_request_id", None
-        elif request_id not in receipts:
-            status, amount = "missing_receipt", None
-        else:
-            status, amount = inspect_receipt(
-                receipts[request_id], provider, request_id, model, program
-            )
+        status, amount = match_receipt(receipts, provider, request_id, model, program)
         outcomes[status] += 1
         if amount is not None:
             subtotal += amount

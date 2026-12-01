@@ -37,3 +37,25 @@ python -m experiments.usage_reconciliation --plan private/openai-plan.json --tra
 The command opens the SQLite database read-only. It matches by provider and request ID, checks the program, experiment, model and receipt metadata, and sums the recorded gross estimates for the matching rows. The report shows a partial subtotal when reconciliation is incomplete. A full capture estimate requires a matched receipt for every planned slot. Failed attempts with an assigned ID may still have usage. A slot without an identifier or receipt stays unresolved.
 
 Synthetic fixture plans are kept outside the cost ledger. The report records plan and transcript digests and identifies disagreements by local case and trial. It omits provider request IDs and raw receipts. Ledger matching validates local attribution and does not authenticate provider origin, verify prices or invoices, authorize spending, or confirm a credit award. Never add reconciliation subtotals across captures that reference the same requests.
+
+## Reconcile a frozen provider study
+
+The evaluator records the SHA-256 of the exact [frozen score file](frozen-scoring.md) before transferring its sealed capture plans and normalized transcripts to the accounting coordinator. Keep the score file, manifest, funding authorization and ledger private. The audit verifies the study manifest from the public calibration inputs and binds every normalized capture to the separately recorded score digest. It needs neither the final observation file nor the reference answer file.
+
+Supply each calibration triplet and every registered study arm. This example shows the two OpenAI conditions with one expected funding program.
+
+```bash
+python -m experiments.frozen_usage \
+  --manifest private/study-manifest.json --settings private/study-settings.json \
+  --score private/study-score.json --score-sha256 RECORDED_SCORE_SHA256 \
+  --calibration private/standard-cal-plan.json private/standard-cal-transcript.json private/standard-fit.json \
+  --calibration private/grounded-cal-plan.json private/grounded-cal-transcript.json private/grounded-fit.json \
+  --arm private/standard-plan.json private/standard-transcript.json \
+  --arm private/grounded-plan.json private/grounded-transcript.json \
+  --database private/usage.sqlite --program openai_cybersecurity_grant \
+  --out private/study-usage-audit.json
+```
+
+The audit requires declared provider exports and rejects request IDs reused across calibration and study captures. It reads one SQLite snapshot and checks each record against the expected program and model. Gross recorded estimates are added without intermediate rounding. The report gives separate calibration and study subtotals, including matching receipts from failed slots. The complete planned-slot total is null until every planned slot has a verified local match. The report omits provider request IDs, original case IDs and raw receipts.
+
+The scope covers only request IDs captured for planned slots. Reconcile earlier retries, exploratory calls, provider discounts and adjustments with their own privately retained records and invoice review. The audit does not authenticate the score's author, grant spending permission, or verify billing.

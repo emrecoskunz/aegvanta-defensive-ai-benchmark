@@ -242,14 +242,14 @@ def score_arm(cases, plan, transcript, threshold, validated):
     }
 
 
-def check_captures(manifest, cohort, captures, calibration):
+def verify_captures(manifest, captures, calibration, verify_arm):
     design = manifest["design"]
     expected = set(product(design["models"], design["conditions"]))
     seen_captures = {plan["capture_id"] for plan, _, _ in calibration}
     seen_requests = set().union(*(request_ids(t) for _, t, _ in calibration))
     checked = {}
     for plan, transcript in captures:
-        check_plan(manifest, cohort, plan)
+        verify_arm(plan, transcript)
         arm = (plan["model"], plan["condition"])
         if arm in checked or plan["capture_id"] in seen_captures:
             raise ValueError("Duplicate study arm or reused capture ID")
@@ -267,6 +267,15 @@ def check_captures(manifest, cohort, captures, calibration):
             "Supply one complete captured run for every registered study arm"
         )
     return checked
+
+
+def check_captures(manifest, cohort, captures, calibration):
+    return verify_captures(
+        manifest,
+        captures,
+        calibration,
+        lambda plan, _: check_plan(manifest, cohort, plan),
+    )
 
 
 def score_study(manifest, cohort, cases, captures, calibration):
