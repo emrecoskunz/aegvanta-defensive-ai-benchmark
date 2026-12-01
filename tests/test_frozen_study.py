@@ -188,6 +188,9 @@ class FrozenStudyTests(unittest.TestCase):
                     self.assertAlmostEqual(
                         pair["deltas"]["complete_case_accuracy"], 1 / 6
                     )
+                    fixed = pair["exploratory_fixed_cutoff_family_outcomes"]
+                    self.assertEqual(fixed["escalation_required_families"], 0)
+                    self.assertIsNone(fixed["rate_deltas"]["false_benign_closure"])
                 self.assertNotIn(next(iter(cohort)), json.dumps(result))
 
     def test_committed_bytes_and_matched_structure_are_checked(self):

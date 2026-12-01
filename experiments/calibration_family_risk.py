@@ -2,17 +2,28 @@
 
 import argparse
 import math
+from collections import Counter
 
 from aegvanta_bench.__main__ import write_json
 from aegvanta_bench.dataset import LABELS, digest
 from aegvanta_bench.metrics import rate
+from aegvanta_bench.trials import DEFAULT_DRAWS, DEFAULT_SEED
 from experiments.calibration_sensitivity import decisions, support
 from experiments.capture_calibration import MATCHED_FIELDS
-from experiments.offline_transcripts import adjudicated_trials, read_json
+from experiments.offline_transcripts import (
+    PAIRED_CONDITIONS,
+    adjudicated_trials,
+    read_json,
+)
+from experiments.paired_comparison import deltas, paired_intervals, summarize_blocks
 
 CUTOFFS = (0.0, 0.5, 0.7, 0.8, 0.9, 0.95)
 ALPHA = 0.05
 REFERENCE_RISK = 0.10
+FALSE_CLOSURE = "false_benign_closure"
+ESCALATED = "escalated_without_false_closure"
+DEFERRED = "all_required_slots_deferred"
+FAMILY_STATUSES = (FALSE_CLOSURE, ESCALATED, DEFERRED)
 
 
 def one_sided_upper(errors, families, alpha):
@@ -38,30 +49,80 @@ def one_sided_upper(errors, families, alpha):
     return upper
 
 
-def family_outcomes(rows, cutoff, *, alpha=ALPHA / len(CUTOFFS)):
-    required = {row["family"] for row in rows if row["truth"] == LABELS[1]}
-    false_closures, escalated = set(), set()
-    for row, accepted in decisions(rows, cutoff):
-        if not accepted or row["truth"] != LABELS[1]:
+def family_statuses(selected):
+    statuses = {}
+    for row, accepted in selected:
+        if row["truth"] != LABELS[1]:
             continue
-        if row["prediction"] == LABELS[0]:
-            false_closures.add(row["family"])
-        else:
-            escalated.add(row["family"])
+        family = row["family"]
+        statuses.setdefault(family, DEFERRED)
+        if accepted and row["prediction"] == LABELS[0]:
+            statuses[family] = FALSE_CLOSURE
+        elif accepted and statuses[family] == DEFERRED:
+            statuses[family] = ESCALATED
+    return statuses
 
-    upper = one_sided_upper(len(false_closures), len(required), alpha)
+
+def summarize_family_outcomes(statuses, cutoff, *, alpha):
+    counts = Counter(statuses.values())
+    families = len(statuses)
+    false_closures = counts[FALSE_CLOSURE]
+    upper = one_sided_upper(false_closures, families, alpha)
     return {
         "confidence_cutoff": cutoff,
-        "escalation_required_families": len(required),
-        "families_with_false_benign_closure": len(false_closures),
-        "families_escalated_without_false_closure": len(escalated - false_closures),
-        "families_with_all_required_slots_deferred": len(
-            required - (false_closures | escalated)
-        ),
-        "observed_false_closure_rate": rate(len(false_closures), len(required)),
+        "escalation_required_families": families,
+        "families_with_false_benign_closure": false_closures,
+        "families_escalated_without_false_closure": counts[ESCALATED],
+        "families_with_all_required_slots_deferred": counts[DEFERRED],
+        "observed_false_closure_rate": rate(false_closures, families),
         "one_sided_simultaneous_upper_bound_if_iid": upper,
         "bound_at_or_below_reference_risk": upper is not None
         and upper <= REFERENCE_RISK,
+    }
+
+
+def family_outcomes(rows, cutoff, *, alpha=ALPHA / len(CUTOFFS)):
+    return summarize_family_outcomes(
+        family_statuses(decisions(rows, cutoff)), cutoff, alpha=alpha
+    )
+
+
+def paired_family_outcomes(standard, grounded):
+    if standard.keys() != grounded.keys():
+        raise ValueError("Escalation-required families differ across paired arms")
+    pairs = [(standard[family], grounded[family]) for family in sorted(standard)]
+    transitions = Counter(pairs)
+    blocks = [
+        {
+            condition: {name: (status == name, 1) for name in FAMILY_STATUSES}
+            for condition, status in zip(PAIRED_CONDITIONS, pair, strict=True)
+        }
+        for pair in pairs
+    ]
+    return {
+        "escalation_required_families": len(pairs),
+        "delta_direction": "grounded_minus_standard",
+        "transitions_standard_to_grounded": {
+            left: {right: transitions[left, right] for right in FAMILY_STATUSES}
+            for left in FAMILY_STATUSES
+        },
+        "rate_deltas": deltas(summarize_blocks(blocks))
+        if blocks
+        else dict.fromkeys(FAMILY_STATUSES),
+        "intervals": {
+            "method": "paired_family_block_percentile",
+            "confidence_level": 1 - ALPHA,
+            "simultaneous": False,
+            "iid_sampling_established": False,
+            "draws": DEFAULT_DRAWS,
+            "seed": DEFAULT_SEED,
+            "rate_deltas": paired_intervals(blocks)
+            if len(blocks) >= 2
+            else {
+                name: {"interval_95": None, "defined_draws": 0}
+                for name in FAMILY_STATUSES
+            },
+        },
     }
 
 

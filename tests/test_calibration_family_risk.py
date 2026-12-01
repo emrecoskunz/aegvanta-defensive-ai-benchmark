@@ -6,9 +6,13 @@ from aegvanta_bench.providers import Baseline
 from experiments.calibration_family_risk import (
     ALPHA,
     CUTOFFS,
+    DEFERRED,
+    ESCALATED,
+    FALSE_CLOSURE,
     capture_report,
     family_outcomes,
     one_sided_upper,
+    paired_family_outcomes,
 )
 from experiments.offline_transcripts import fixture_transcript, make_plan
 
@@ -49,6 +53,38 @@ class FamilyRiskTests(unittest.TestCase):
         self.assertAlmostEqual(
             fixed["one_sided_simultaneous_upper_bound_if_iid"], 1 - (0.05 / 4) ** 0.5
         )
+
+    def test_paired_outcomes_expose_discordance_with_unchanged_marginals(self):
+        standard = {"a": FALSE_CLOSURE, "b": ESCALATED, "c": DEFERRED}
+        grounded = {"c": FALSE_CLOSURE, "b": DEFERRED, "a": ESCALATED}
+        report = paired_family_outcomes(standard, grounded)
+        self.assertEqual(report["escalation_required_families"], 3)
+        transitions = report["transitions_standard_to_grounded"]
+        self.assertEqual(transitions[FALSE_CLOSURE][ESCALATED], 1)
+        self.assertEqual(transitions[ESCALATED][DEFERRED], 1)
+        self.assertEqual(transitions[DEFERRED][FALSE_CLOSURE], 1)
+        self.assertEqual(sum(row[status] for status, row in transitions.items()), 0)
+        self.assertEqual(set(report["rate_deltas"].values()), {0.0})
+        uncertainty = report["intervals"]
+        self.assertFalse(uncertainty["simultaneous"])
+        for interval in uncertainty["rate_deltas"].values():
+            self.assertEqual(interval["interval_95"], [-1.0, 1.0])
+            self.assertEqual(interval["defined_draws"], uncertainty["draws"])
+        self.assertEqual(
+            report, paired_family_outcomes(dict(reversed(standard.items())), grounded)
+        )
+        with self.assertRaisesRegex(ValueError, "differ across paired arms"):
+            paired_family_outcomes(standard, {"a": ESCALATED})
+
+    def test_zero_or_one_restricting_family_has_no_paired_interval(self):
+        for standard, grounded, difference in (
+            ({}, {}, None),
+            ({"a": FALSE_CLOSURE}, {"a": DEFERRED}, -1.0),
+        ):
+            report = paired_family_outcomes(standard, grounded)
+            self.assertEqual(report["rate_deltas"][FALSE_CLOSURE], difference)
+            for interval in report["intervals"]["rate_deltas"].values():
+                self.assertEqual(interval, {"interval_95": None, "defined_draws": 0})
 
     def test_repeats_do_not_inflate_pilot_support_and_scope_is_enforced(self):
         for repeats in (1, 3):

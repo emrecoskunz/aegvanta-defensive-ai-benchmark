@@ -12,7 +12,13 @@ from aegvanta_bench.evidence import adjudicate
 from aegvanta_bench.metrics import paired_outcomes, summarize
 from aegvanta_bench.pilot_audit import read_evidence
 from aegvanta_bench.trials import DEFAULT_DRAWS, DEFAULT_SEED, cluster_intervals
-from experiments.calibration_family_risk import ALPHA, REFERENCE_RISK, family_outcomes
+from experiments.calibration_family_risk import (
+    ALPHA,
+    REFERENCE_RISK,
+    family_statuses,
+    paired_family_outcomes,
+    summarize_family_outcomes,
+)
 from experiments.calibration_sensitivity import decisions, summarize_selection
 from experiments.frozen_families import validate_families
 from experiments.frozen_observations import matches, validate_observation
@@ -217,28 +223,36 @@ def score_arm(cases, plan, transcript, threshold, validated, *, comparison_arms)
         for trial in range(1, plan["repeats"] + 1)
     ]
     rows = [row for trial in trials for row in trial]
-    return trials, {
-        "plan_sha256": digest(plan),
-        "transcript_sha256": digest(transcript),
-        "declared_provider_request_ids": declared,
-        "failed_attempts": failed,
-        "metrics": summarize(rows),
-        "selective_policy": {
-            "fit_partition": "pilot/calibration",
-            "threshold": threshold,
-            "evaluation": summarize_selection(decisions(rows, threshold)),
-            "exploratory_family_false_closure": {
-                "iid_sampling_established": False,
-                "simultaneous_confidence_level": 1 - ALPHA,
-                "multiplicity_adjustment": "bonferroni_over_fixed_arms_within_provider",
-                "comparison_arms": comparison_arms,
-                "illustrative_reference_risk": REFERENCE_RISK,
-                **family_outcomes(rows, threshold, alpha=ALPHA / comparison_arms),
+    selected = decisions(rows, threshold)
+    statuses = family_statuses(selected)
+    return (
+        trials,
+        statuses,
+        {
+            "plan_sha256": digest(plan),
+            "transcript_sha256": digest(transcript),
+            "declared_provider_request_ids": declared,
+            "failed_attempts": failed,
+            "metrics": summarize(rows),
+            "selective_policy": {
+                "fit_partition": "pilot/calibration",
+                "threshold": threshold,
+                "evaluation": summarize_selection(selected),
+                "exploratory_family_false_closure": {
+                    "iid_sampling_established": False,
+                    "simultaneous_confidence_level": 1 - ALPHA,
+                    "multiplicity_adjustment": "bonferroni_over_fixed_arms_within_provider",
+                    "comparison_arms": comparison_arms,
+                    "illustrative_reference_risk": REFERENCE_RISK,
+                    **summarize_family_outcomes(
+                        statuses, threshold, alpha=ALPHA / comparison_arms
+                    ),
+                },
             },
+            "cluster_intervals": cluster_intervals(trials),
+            "matched_variants_by_trial": [paired_outcomes(trial) for trial in trials],
         },
-        "cluster_intervals": cluster_intervals(trials),
-        "matched_variants_by_trial": [paired_outcomes(trial) for trial in trials],
-    }
+    )
 
 
 def verify_captures(manifest, captures, calibration, verify_arm):
@@ -300,8 +314,8 @@ def score_study(manifest, cohort, cases, captures, calibration):
 
     models = {}
     for model in design["models"]:
-        standard, left = results[model, "standard"]
-        grounded, right = results[model, "grounded"]
+        standard, standard_statuses, left = results[model, "standard"]
+        grounded, grounded_statuses, right = results[model, "grounded"]
         blocks, pairs = matched_families(standard, grounded)
         totals = summarize_blocks(blocks)
         models[model] = {
@@ -312,6 +326,9 @@ def score_study(manifest, cohort, cases, captures, calibration):
                 "endpoints": totals,
                 "deltas": deltas(totals),
                 "paired_intervals": paired_intervals(blocks),
+                "exploratory_fixed_cutoff_family_outcomes": paired_family_outcomes(
+                    standard_statuses, grounded_statuses
+                ),
             },
         }
     settings = manifest["settings"]
