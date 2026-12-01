@@ -3,14 +3,37 @@
 import re
 
 OPENAI_FAILED = ("cancelled", "failed", "incomplete")
-CLAUDE_FAILED = (
-    "max_tokens",
-    "model_context_window_exceeded",
-    "pause_turn",
-    "refusal",
-    "stop_sequence",
-    "tool_use",
-)
+OPENAI_INCOMPLETE_REASONS = {
+    "max_output_tokens": "output_token_limit",
+    "content_filter": "content_filter",
+}
+CLAUDE_STOP_REASONS = {
+    "max_tokens": "output_token_limit",
+    "model_context_window_exceeded": "context_window_limit",
+    "refusal": "refusal",
+    "pause_turn": "pause_turn",
+    "stop_sequence": "stop_sequence",
+    "tool_use": "tool_use",
+}
+
+
+def failure_reason(provider, body):
+    """Attribute normalized failures using explicit saved response metadata."""
+    if body is None:
+        return "missing_saved_response"
+    if provider == "openai":
+        status = body.get("status")
+        if status == "incomplete":
+            details = body.get("incomplete_details")
+            if isinstance(details, dict) and isinstance(details.get("reason"), str):
+                return OPENAI_INCOMPLETE_REASONS.get(
+                    details["reason"], "other_incomplete"
+                )
+            return "other_incomplete"
+        if status in ("failed", "cancelled"):
+            return status
+        return "other_unusable_body"
+    return CLAUDE_STOP_REASONS.get(body["stop_reason"], "other_unusable_body")
 
 
 def identifier(value):
@@ -70,7 +93,7 @@ def claude_text(body):
     if body.get("type") != "message" or body.get("role") != "assistant":
         raise ValueError("Expected a Claude Messages API body")
     reason = body.get("stop_reason")
-    if reason in CLAUDE_FAILED:
+    if isinstance(reason, str) and reason in CLAUDE_STOP_REASONS:
         return None
     if reason != "end_turn":
         raise ValueError("Claude response lacks a supported terminal stop reason")

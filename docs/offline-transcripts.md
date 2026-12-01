@@ -34,6 +34,18 @@ python -m experiments.offline_transcripts score --plan runs/replay-plan.json --t
 
 Normalization validates actual saved request bodies against the plan and checks the returned model identifier. It rejects unclosed responses and duplicates in request IDs and response body IDs. Only assistant decision text enters scoring. Intermediate commentary and reasoning are omitted. A refusal, response truncation or tool result leaves the planned slot failed. Use `synthetic_fixture` with a null HTTP request ID to exercise these same paths with invented API-shaped bodies.
 
+## Audit reported failure reasons
+
+Record the SHA-256 of the saved raw capture before analysis. Use the same partition and plan to verify terminal metadata against the normalized transcript.
+
+```sh
+python -m experiments.offline_transcripts failure-counts --plan runs/replay-plan.json \
+  --capture runs/provider-capture.json --capture-sha256 RECORDED_CAPTURE_SHA256 \
+  --transcript runs/normalized.json --out runs/failure-counts.json
+```
+
+The audit checks every planned slot and publishes aggregate counts without response text or identifiers. It counts explicit output-token truncation separately from a missing saved body. A missing body leaves the underlying transport or HTTP outcome unknown. Other categories use supported terminal metadata such as filtering, failure, cancellation, refusal or context-window limits. Unrecognized causes remain unclassified. The report also includes the declared output token caps and the corresponding attempt counts. It does not authenticate provider origin, change the scoring denominator or identify why a returned decision failed adjudication. [OpenAI Responses API](https://developers.openai.com/api/reference/resources/responses/methods/retrieve) · [Claude stop reasons](https://platform.claude.com/docs/en/build-with-claude/handling-stop-reasons)
+
 ## Normalized transcript format
 
 If an acquisition tool already emits normalized records, feed its transcript directly to `score`. The outer JSON keys are the same as the capture's.

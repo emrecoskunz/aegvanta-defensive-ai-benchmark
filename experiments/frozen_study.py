@@ -13,6 +13,7 @@ from aegvanta_bench.metrics import paired_outcomes, summarize
 from aegvanta_bench.trials import DEFAULT_DRAWS, DEFAULT_SEED, cluster_intervals
 from experiments.calibration_sensitivity import decisions, summarize_selection
 from experiments.offline_transcripts import (
+    audit_capture_failures,
     decode_json,
     normalize_capture_records,
     object_with_fields,
@@ -336,8 +337,9 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     plan = commands.add_parser("plan")
     normalize = commands.add_parser("normalize")
+    failures = commands.add_parser("failure-counts")
     score = commands.add_parser("score")
-    for command in (plan, normalize, score):
+    for command in (plan, normalize, failures, score):
         for field in ("manifest", "settings", "observations", "out"):
             command.add_argument(f"--{field}", required=True)
         command.add_argument(
@@ -349,8 +351,11 @@ def main():
         )
     for field in ("capture-id", "model", "condition"):
         plan.add_argument(f"--{field}", required=True)
-    normalize.add_argument("--plan", required=True)
-    normalize.add_argument("--capture", required=True)
+    for command in (normalize, failures):
+        command.add_argument("--plan", required=True)
+        command.add_argument("--capture", required=True)
+    failures.add_argument("--capture-sha256", required=True)
+    failures.add_argument("--transcript", required=True)
     score.add_argument("--references", required=True)
     score.add_argument(
         "--arm", nargs=2, action="append", required=True, metavar=("PLAN", "TRANSCRIPT")
@@ -368,10 +373,20 @@ def main():
             result = make_plan(
                 manifest, cohort, args.capture_id, args.model, args.condition
             )
-        elif args.command == "normalize":
+        elif args.command in ("normalize", "failure-counts"):
             capture_plan = read_json(args.plan)
             check_plan(manifest, cohort, capture_plan)
-            result = normalize_capture_records(capture_plan, read_json(args.capture))
+            if args.command == "normalize":
+                result = normalize_capture_records(
+                    capture_plan, read_json(args.capture)
+                )
+            else:
+                result = audit_capture_failures(
+                    capture_plan,
+                    read_json_bytes(args.capture),
+                    args.capture_sha256,
+                    read_json(args.transcript),
+                )
         else:
             cases = join_references(cohort, read_json_bytes(args.references), manifest)
             captures = (tuple(read_json(path) for path in arm) for arm in args.arm)

@@ -3,6 +3,8 @@
 import argparse
 import json
 import re
+from collections import Counter
+from hashlib import sha256
 from pathlib import Path
 
 from aegvanta_bench.__main__ import write_json
@@ -12,7 +14,7 @@ from aegvanta_bench.metrics import summarize
 from aegvanta_bench.providers import PROMPTS, AnthropicAdapter, Mock, OpenAIAdapter
 from aegvanta_bench.run import protocol_hash
 from aegvanta_bench.trials import cluster_intervals
-from experiments.provider_capture import decode_body, identifier
+from experiments.provider_capture import decode_body, failure_reason, identifier
 
 ADAPTERS = {"anthropic": AnthropicAdapter, "openai": OpenAIAdapter}
 OUTPUT_FIELDS = {"openai": "max_output_tokens", "anthropic": "max_tokens"}
@@ -372,6 +374,49 @@ def normalize_capture_records(plan, capture):
     return transcript
 
 
+def audit_capture_failures(plan, raw, capture_sha256, transcript):
+    """Check raw capture bytes and attribute only verified normalized failures."""
+    if sha256(raw).hexdigest() != capture_sha256:
+        raise ValueError("Capture file differs from its recorded SHA-256")
+    capture = decode_json(raw)
+    rebuilt = normalize_capture_records(plan, capture)
+    validate_transcript(plan, transcript)
+    observed = {(row["trial"], row["case_id"]): row for row in transcript["records"]}
+    if any(observed[row["trial"], row["case_id"]] != row for row in rebuilt["records"]):
+        raise ValueError("Transcript does not match the normalized captured bodies")
+    provider = plan["provider"]
+    failures = Counter(
+        failure_reason(provider, saved["response"])
+        for saved, normalized in zip(
+            capture["records"], rebuilt["records"], strict=True
+        )
+        if normalized["status"] == "failed"
+    )
+    limits = Counter(
+        row["request"].get(OUTPUT_FIELDS[provider]) for row in capture["records"]
+    )
+    return {
+        "version": 1,
+        "analysis": "declared_capture_failures",
+        "source_kind": plan["source_kind"],
+        "provider": provider,
+        "model": plan["model"],
+        "condition": plan["condition"],
+        "plan_sha256": digest(plan),
+        "capture_sha256": capture_sha256,
+        "transcript_sha256": digest(transcript),
+        "scheduled_slots": len(rebuilt["records"]),
+        "failed_attempts": failures.total(),
+        "failed_attempts_by_reason": dict(failures),
+        "request_caps_by_attempt": [
+            {"output_token_cap": cap, "attempts": limits[cap]}
+            for cap in sorted(limits, key=lambda cap: (cap is not None, cap))
+        ],
+        "provider_origin_verified": False,
+        "api_calls_this_command": 0,
+    }
+
+
 def adjudicated_trials(plan, transcript, *, partition="development"):
     verify_plan(plan, partition=partition)
     outcomes, provider_id_count, failed_attempts = validate_transcript(plan, transcript)
@@ -427,15 +472,19 @@ def main():
     fixture = sub.add_parser("fixture")
     normalize = sub.add_parser("normalize")
     normalize.add_argument("--capture", required=True)
+    failures = sub.add_parser("failure-counts")
+    failures.add_argument("--capture", required=True)
+    failures.add_argument("--capture-sha256", required=True)
+    failures.add_argument("--transcript", required=True)
     score = sub.add_parser("score")
     score.add_argument("--transcript", required=True)
-    for command in (requests, fixture, normalize, score):
+    for command in (requests, fixture, normalize, failures, score):
         command.add_argument("--plan", required=True)
-    for command in (plan, requests, fixture, normalize):
+    for command in (plan, requests, fixture, normalize, failures):
         command.add_argument(
             "--partition", choices=PARTITION_DIGESTS, default="development"
         )
-    for command in (plan, requests, fixture, normalize, score):
+    for command in (plan, requests, fixture, normalize, failures, score):
         command.add_argument("--out", required=True)
 
     args = parser.parse_args()
@@ -458,6 +507,15 @@ def main():
         elif args.command == "normalize":
             result = normalize_capture(
                 read_json(args.plan), read_json(args.capture), partition=args.partition
+            )
+        elif args.command == "failure-counts":
+            capture_plan = read_json(args.plan)
+            verify_plan(capture_plan, partition=args.partition)
+            result = audit_capture_failures(
+                capture_plan,
+                read_json_bytes(args.capture),
+                args.capture_sha256,
+                read_json(args.transcript),
             )
         else:
             result = score_transcript(read_json(args.plan), read_json(args.transcript))
