@@ -31,25 +31,29 @@ def visible_evidence(observation):
     }
 
 
-def select_review(manifest, cohort, raw):
-    commitment = manifest["settings"]["semantic_review_plan_sha256"]
-    if sha256(raw).hexdigest() != commitment:
-        raise ValueError("Review plan bytes differ from the frozen commitment")
-    plan = decode_json(raw.decode("utf-8"))
+def validate_review_plan(plan, repeats, family_count):
     object_with_fields(
         plan, {"version", "trial", "families", "sampling_seed"}, "review plan"
     )
     if any(type(value) is not int for value in plan.values()) or plan["version"] != 1:
         raise ValueError("Review plan requires version 1 and integer selection fields")
-    families = {row["family"] for row in cohort.values()}
     if (
-        not 1 <= plan["trial"] <= manifest["design"]["repeats"]
-        or not 1 <= plan["families"] <= len(families)
+        not 1 <= plan["trial"] <= repeats
+        or not 1 <= plan["families"] <= family_count
         or plan["sampling_seed"] < 0
     ):
         raise ValueError(
             "Review plan trial, family count or sampling seed is out of range"
         )
+
+
+def select_review(manifest, cohort, raw):
+    commitment = manifest["settings"]["semantic_review_plan_sha256"]
+    if sha256(raw).hexdigest() != commitment:
+        raise ValueError("Review plan bytes differ from the frozen commitment")
+    plan = decode_json(raw.decode("utf-8"))
+    families = {row["family"] for row in cohort.values()}
+    validate_review_plan(plan, manifest["design"]["repeats"], len(families))
     selected = sorted(
         families,
         key=lambda family: (

@@ -22,11 +22,15 @@ def pin(reports):
     return {name: (raw, sha256(raw).hexdigest()) for name, raw in files.items()}
 
 
-def report_fixture(profile, kind="synthetic_fixture"):
+def report_fixture(profile, kind="synthetic_fixture", *, review_plan=None):
     settings = settings_for(profile, kind)
     settings.update(
         version=2, output_token_caps=fixture_caps(profile), calibration_repeats=1
     )
+    if review_plan is not None:
+        settings["semantic_review_plan_sha256"] = sha256(
+            canonical(review_plan)
+        ).hexdigest()
     calibration = calibration_sources(settings)
     manifest = build_manifest(settings, calibration)
     design = manifest["design"]
@@ -171,7 +175,7 @@ def review_fixture(reports, source="synthetic_fixture"):
         "human_independence_verified": False,
         "trial": 2,
         "sampled_families": 2,
-        "claim_count": 5,
+        "claim_count": planned - 1,
         "response_counts": {
             "planned": planned,
             "failed": 1,
@@ -287,7 +291,8 @@ class StudyEvidenceTests(unittest.TestCase):
                         "trial": 2,
                         "sampled_families": 2,
                         "planned_slots": expected,
-                        "claim_count": 5,
+                        "claim_count": expected - 1,
+                        "sampling_plan_bytes_verified": False,
                         "human_independence_verified": False,
                     },
                 )
@@ -310,3 +315,70 @@ class StudyEvidenceTests(unittest.TestCase):
             ):
                 reports["review"] = dict(current, **{field: value})
                 verify_reports(pin(reports))
+
+    def test_review_intervals_require_the_committed_plan_and_declared_sample(self):
+        plan = {"version": 1, "trial": 2, "families": 2, "sampling_seed": 604}
+        for profile in ("openai", "anthropic"):
+            with self.subTest(profile=profile):
+                reports = report_fixture(profile, review_plan=plan)
+                review = review_fixture(reports)
+                review["claim_families"] = 2
+                review["family_cluster_agreement"] = {
+                    "sampled_families": 2,
+                    "families_with_claims": 2,
+                }
+                reports["review"] = review
+                with self.assertRaisesRegex(
+                    ValueError, "requires its committed review plan"
+                ):
+                    verify_reports(pin(reports))
+                reports["review_plan"] = plan
+                documents = pin(reports)
+                receipt = verify_reports(documents)
+                self.assertTrue(
+                    receipt["semantic_review"]["sampling_plan_bytes_verified"]
+                )
+                self.assertEqual(
+                    receipt["report_file_sha256"]["review_plan"],
+                    documents["review_plan"][1],
+                )
+                self.assertNotIn(b"sampling_seed", canonical(receipt))
+                for target, data, expected in (
+                    (
+                        "review",
+                        {**review, "trial": 3},
+                        "review frozen sample disagrees on trial",
+                    ),
+                    (
+                        "review",
+                        {**review, "sampled_families": 3},
+                        "review frozen sample disagrees on sampled_families",
+                    ),
+                    (
+                        "review_plan",
+                        {**plan, "sampling_seed": 786},
+                        "Review plan bytes differ",
+                    ),
+                    (
+                        "review",
+                        {**review, "claim_count": 0},
+                        "inconsistent number of families",
+                    ),
+                    (
+                        "review",
+                        {**review, "claim_count": 999},
+                        "inconsistent.*claims|disagree with its study or claims",
+                    ),
+                ):
+                    with (
+                        self.subTest(target=target, check=expected),
+                        self.assertRaisesRegex(ValueError, expected),
+                    ):
+                        verify_reports(pin({**reports, target: data}))
+                unpaired = {
+                    name: report for name, report in reports.items() if name != "review"
+                }
+                with self.assertRaisesRegex(
+                    ValueError, "semantic review comparison with its plan"
+                ):
+                    verify_reports(pin(unpaired))

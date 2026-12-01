@@ -8,9 +8,11 @@ from hashlib import sha256
 from aegvanta_bench.__main__ import write_json
 from aegvanta_bench.annotation import REVIEW_SOURCES
 from aegvanta_bench.dataset import digest
+from aegvanta_bench.evidence import CLAIM_SCHEMA
 from aegvanta_bench.ledger import FUNDING
 from experiments.frozen_acquisition import METHOD
 from experiments.frozen_claim_review import PARTITION as REVIEW_PARTITION
+from experiments.frozen_claim_review import validate_review_plan
 from experiments.frozen_study import INTERVAL
 from experiments.offline_transcripts import (
     decode_json,
@@ -26,7 +28,7 @@ from experiments.study_manifest import (
 )
 
 REQUIRED_REPORTS = ("manifest", "acquisition", "score", "failures", "budget")
-OPTIONAL_REPORTS = ("usage", "review")
+OPTIONAL_REPORTS = ("usage", "review", "review_plan")
 ARM_DIGESTS = ("plan_sha256", "transcript_sha256")
 
 
@@ -231,7 +233,7 @@ def check_usage(usage, scope, score_file_sha256, design, failed):
     }
 
 
-def check_review(review, manifest, acquisition, design, failed):
+def check_review(review, manifest, acquisition, design, failed, sampling_plan=None):
     arms = sorted(failed)
     expect(
         review,
@@ -265,6 +267,34 @@ def check_review(review, manifest, acquisition, design, failed):
         or claims < 0
     ):
         raise ValueError("review has an invalid ratings source or sample scope")
+    if sampling_plan is not None:
+        expect(
+            review,
+            {
+                "trial": sampling_plan["trial"],
+                "sampled_families": sampling_plan["families"],
+            },
+            "review frozen sample",
+        )
+    if "family_cluster_agreement" in review:
+        if sampling_plan is None:
+            raise ValueError(
+                "Family-cluster agreement requires its committed review plan"
+            )
+        claim_families = review["claim_families"]
+        minimum_families = 1 if claims else 0
+        if (
+            type(claim_families) is not int
+            or not minimum_families <= claim_families <= min(families, claims)
+        ):
+            raise ValueError(
+                "Review has an inconsistent number of families with claims"
+            )
+        expect(
+            review["family_cluster_agreement"],
+            {"sampled_families": families, "families_with_claims": claim_families},
+            "review interval scope",
+        )
     planned = families * len(design["variants"]) * len(arms)
     counts = review["response_counts"]
     object_with_fields(
@@ -278,8 +308,10 @@ def check_review(review, manifest, acquisition, design, failed):
         planned,
         "review responses",
     )
-    if counts["failed"] > sum(failed.values()) or (
-        claims and not counts["valid_prediction"]
+    valid = counts["valid_prediction"]
+    if (
+        counts["failed"] > sum(failed.values())
+        or not valid <= claims <= valid * CLAIM_SCHEMA["maxItems"]
     ):
         raise ValueError("review response counts disagree with its study or claims")
     inputs = review["file_sha256"]
@@ -300,6 +332,7 @@ def check_review(review, manifest, acquisition, design, failed):
         "sampled_families": families,
         "planned_slots": planned,
         "claim_count": claims,
+        "sampling_plan_bytes_verified": sampling_plan is not None,
         "human_independence_verified": False,
         **commitments,
     }
@@ -366,6 +399,15 @@ def verify_reports(documents):
         score, failures, acquisition, design, settings.get("output_token_caps", {})
     )
     check_budget(budget, acquisition, scope, design)
+    sampling_plan = reports.get("review_plan")
+    if sampling_plan is not None:
+        if "review" not in reports:
+            raise ValueError("Supply a semantic review comparison with its plan")
+        if hashes["review_plan"] != settings["semantic_review_plan_sha256"]:
+            raise ValueError("Review plan bytes differ from the frozen commitment")
+        validate_review_plan(
+            sampling_plan, design["repeats"], design["held_out_family_count"]
+        )
     usage = (
         check_usage(reports["usage"], scope, hashes["score"], design, failed)
         if "usage" in reports
@@ -384,7 +426,12 @@ def verify_reports(documents):
         **(
             {
                 "semantic_review": check_review(
-                    reports["review"], manifest, acquisition, design, failed
+                    reports["review"],
+                    manifest,
+                    acquisition,
+                    design,
+                    failed,
+                    sampling_plan,
                 )
             }
             if "review" in reports
@@ -402,7 +449,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for role in (*REQUIRED_REPORTS, *OPTIONAL_REPORTS):
         parser.add_argument(
-            f"--{role}",
+            f"--{role.replace('_', '-')}",
             nargs=2,
             metavar=("FILE", "RECORDED_SHA256"),
             required=role in REQUIRED_REPORTS,
