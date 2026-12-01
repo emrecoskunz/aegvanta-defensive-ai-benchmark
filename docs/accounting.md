@@ -33,7 +33,8 @@ opens each supplied database read-only, recomputes gross estimates from saved
 token buckets and tariffs using exact decimal arithmetic, and detects repeated
 provider request IDs within and across the supplied files. For migration checks,
 use stable, complete SQLite snapshots, because files are read in separate
-transactions.
+transactions. The amount comparison preserves every digit in tariffs recorded
+as JSON numbers or decimal strings.
 
 ```sh
 python -m experiments.ledger_integrity --database private/usage.sqlite --out private/ledger-integrity.json

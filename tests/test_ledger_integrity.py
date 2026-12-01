@@ -129,3 +129,30 @@ class LedgerIntegrityTests(unittest.TestCase):
         self.assertFalse(report["passed"])
         with self.assertRaisesRegex(ValueError, "more than once"):
             audit_ledgers([self.first, self.first])
+
+    def test_native_json_rates_keep_all_original_digits(self):
+        for request_id in ("exact", "float-rounded"):
+            entry = receipt(request_id)
+            entry["line_items"] = [
+                {"kind": "input", "tokens": 1_000_000, "usd_per_million": "0"}
+            ]
+            record_usage(self.first, entry)
+        exact = "0.123456789012345678"
+        with closing(sqlite3.connect(self.first)) as db, db:
+            for request_id, amount in (
+                ("exact", exact),
+                ("float-rounded", "0.12345678901234568"),
+            ):
+                db.execute(
+                    "UPDATE usage SET receipt = replace(receipt, ?, ?), usd_estimate = ?"
+                    " WHERE request_id = ?",
+                    (
+                        '"usd_per_million":"0"',
+                        f'"usd_per_million":{exact}',
+                        amount,
+                        request_id,
+                    ),
+                )
+        report = audit_ledgers([self.first])
+        self.assertEqual(report["row_outcomes"], {"amount_mismatch": 1, "matched": 1})
+        self.assertFalse(report["passed"])

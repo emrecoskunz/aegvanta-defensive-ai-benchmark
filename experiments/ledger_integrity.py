@@ -9,12 +9,30 @@ from decimal import Decimal
 from pathlib import Path
 
 from aegvanta_bench.ledger import FUNDING
-from experiments.offline_transcripts import decode_json
 from experiments.study_budget import exact_costs, nonnegative_decimal
 
 
 def nonempty_text(value):
     return isinstance(value, str) and bool(value.strip())
+
+
+def decode_receipt(payload):
+    def unique_fields(pairs):
+        fields = dict(pairs)
+        if len(fields) != len(pairs):
+            raise ValueError("Duplicate receipt field")
+        return fields
+
+    def invalid_constant(_):
+        raise ValueError("Nonfinite receipt value")
+
+    # An imported JSON number must retain the digits its author stored.
+    return json.loads(
+        payload,
+        parse_float=Decimal,
+        object_pairs_hook=unique_fields,
+        parse_constant=invalid_constant,
+    )
 
 
 def recompute_cost(lines):
@@ -44,7 +62,7 @@ def inspect_row(provider, request_id, experiment, program, estimate, payload):
     ):
         return "invalid_attribution"
     try:
-        receipt = decode_json(payload)
+        receipt = decode_receipt(payload)
         expected = {
             "provider": provider,
             "request_id": request_id,
