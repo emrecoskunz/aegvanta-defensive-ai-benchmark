@@ -374,8 +374,8 @@ def normalize_capture_records(plan, capture):
     return transcript
 
 
-def audit_capture_failures(plan, raw, capture_sha256, transcript):
-    """Check raw capture bytes and attribute only verified normalized failures."""
+def capture_failure_details(plan, raw, capture_sha256, transcript):
+    """Return the aggregate audit and its private map of failed slots."""
     if sha256(raw).hexdigest() != capture_sha256:
         raise ValueError("Capture file differs from its recorded SHA-256")
     capture = decode_json(raw)
@@ -385,17 +385,20 @@ def audit_capture_failures(plan, raw, capture_sha256, transcript):
     if any(observed[row["trial"], row["case_id"]] != row for row in rebuilt["records"]):
         raise ValueError("Transcript does not match the normalized captured bodies")
     provider = plan["provider"]
-    failures = Counter(
-        failure_reason(provider, saved["response"])
+    failed_slots = {
+        (normalized["trial"], normalized["case_id"]): failure_reason(
+            provider, saved["response"]
+        )
         for saved, normalized in zip(
             capture["records"], rebuilt["records"], strict=True
         )
         if normalized["status"] == "failed"
-    )
+    }
+    failures = Counter(failed_slots.values())
     limits = Counter(
         row["request"].get(OUTPUT_FIELDS[provider]) for row in capture["records"]
     )
-    return {
+    report = {
         "version": 1,
         "analysis": "declared_capture_failures",
         "source_kind": plan["source_kind"],
@@ -415,6 +418,12 @@ def audit_capture_failures(plan, raw, capture_sha256, transcript):
         "provider_origin_verified": False,
         "api_calls_this_command": 0,
     }
+    return report, failed_slots
+
+
+def audit_capture_failures(plan, raw, capture_sha256, transcript):
+    report, _ = capture_failure_details(plan, raw, capture_sha256, transcript)
+    return report
 
 
 def adjudicated_trials(plan, transcript, *, partition="development"):

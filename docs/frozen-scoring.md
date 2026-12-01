@@ -44,6 +44,17 @@ Use [frozen acquisition preparation](frozen-acquisition.md) to materialize the e
 
 To report acquisition failures separately from decision-quality errors, run `python -m experiments.frozen_study failure-counts` with the same study, arm plan and capture arguments. Add `--capture-sha256` with the separately recorded raw file digest and `--transcript` with the normalized arm transcript. This observation-only command reports the supported [terminal metadata categories](offline-transcripts.md#audit-reported-failure-reasons), including provider-declared output-token truncation.
 
+Compare acquisition failures across the matched prompt conditions with the same `study` arguments. Supply one plan, transcript, raw capture and separately recorded raw SHA-256 for every registered model and condition.
+
+```bash
+python -m experiments.frozen_failure_comparison "${study[@]}" \
+  --arm private/standard-plan.json private/standard-transcript.json private/standard-provider-capture.json STANDARD_SHA256 \
+  --arm private/grounded-plan.json private/grounded-transcript.json private/grounded-provider-capture.json GROUNDED_SHA256 \
+  --out private/paired-failures.json
+```
+
+The exploratory report compares all failures, declared output-token truncation and missing saved responses for each exact model. Each rate uses all scheduled attempts in its condition. The four pair counts show whether an outcome appeared in both conditions, either condition alone, or neither for the same case and trial. Deltas are grounded minus standard. The 95% percentile bootstrap resamples families with their full set of variants, repeats and matched outcomes. An interval can collapse to zero when a failure type is absent throughout the observed cohort. The report works from the observation file and contains aggregate counts and artifact digests. Provider origin and reference-based scoring have their own verification steps.
+
 ```bash
 python -m experiments.frozen_study score "${study[@]}" \
   --references private/references.json \
