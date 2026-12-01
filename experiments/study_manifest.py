@@ -70,6 +70,7 @@ COMPANION_SOURCES = (
     "paired_comparison.py",
     "provider_capture.py",
     "request_budget.py",
+    "review_intervals.py",
     "study_budget.py",
     "study_evidence.py",
     "study_manifest.py",

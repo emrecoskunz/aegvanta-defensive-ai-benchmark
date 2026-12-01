@@ -25,6 +25,7 @@ from experiments.offline_transcripts import (
     validate_transcript,
     verify_plan,
 )
+from experiments.review_intervals import family_cluster_agreement
 
 BINARY = ("supported", "unsupported")
 
@@ -197,6 +198,7 @@ def comparison(
     binding_fields=(),
     first_sha256=None,
     second_sha256=None,
+    include_family_intervals=False,
 ):
     if source not in REVIEW_SOURCES:
         raise ValueError("Unknown review source")
@@ -271,7 +273,7 @@ def comparison(
         "machine_comparisons": None,
         "disagreements": [],
     }
-    if not count:
+    if not count and not include_family_intervals:
         return result
     machine = {
         item: "supported" if ref["machine_supported"] else "unsupported"
@@ -284,6 +286,26 @@ def comparison(
         }
         for name, ratings in (("first", first), ("second", second))
     }
+    if include_family_intervals:
+        result["family_cluster_agreement"] = family_cluster_agreement(
+            references,
+            {
+                "reviewers": (
+                    SUPPORT_RATINGS,
+                    {item: (first[item], second[item]) for item in assigned},
+                ),
+                **{
+                    f"machine_{name}": (
+                        BINARY,
+                        {item: (machine[item], ratings[item]) for item in assigned},
+                    )
+                    for name, ratings in human_binary.items()
+                },
+            },
+            custody["sampled_families"],
+        )
+    if not count:
+        return result
     result["reviewer_agreement"] = categorical_agreement(
         [(first[item], second[item]) for item in assigned], SUPPORT_RATINGS
     )

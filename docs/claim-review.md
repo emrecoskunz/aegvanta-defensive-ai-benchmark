@@ -77,3 +77,5 @@ python -m experiments.frozen_claim_review compare \
 ```
 
 Use `synthetic_fixture` for scripted ratings. The private report links the pooled agreement to the exact study manifest and review plan. Failed and malformed slots remain in its response counts. Reviewer identity, independence, custody and provider origin need independent evidence.
+
+The frozen comparison also reports exploratory 95% percentile intervals for claim-weighted agreement and Cohen's kappa. A draw resamples selected families with replacement, retaining every variant, study arm and claim in each drawn family. Selected families with no reviewable claim contribute empty blocks. The three comparisons use the same 2,000 draws and seed. Each statistic reports its number of defined draws. A draw without claims cannot define agreement, and constant paired judgments can make kappa undefined. Intervals remain null when fewer than two sampled families supplied claims. Small samples can yield wide or degenerate bounds. Interpret the intervals for the supplied reviewers and the reviewed sample. The registered model performance endpoints use their own evaluation.

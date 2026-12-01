@@ -16,6 +16,7 @@ from experiments.frozen_claim_review import (
 )
 from experiments.frozen_study import load_observations, make_plan
 from experiments.offline_transcripts import normalize_capture_records
+from experiments.review_intervals import family_cluster_agreement
 from experiments.study_manifest import build_manifest
 from test_frozen_study import fixture_artifacts, saved_capture
 from test_study_manifest import calibration_sources, settings_for
@@ -146,7 +147,12 @@ class FrozenClaimReviewTests(unittest.TestCase):
                     receipt["custodian_sha256"],
                     "synthetic_fixture",
                 )
-                result = comparison(*args, partition=PARTITION, binding_fields=BINDINGS)
+                result = comparison(
+                    *args,
+                    partition=PARTITION,
+                    binding_fields=BINDINGS,
+                    include_family_intervals=True,
+                )
                 self.assertEqual(
                     result["reviewer_agreement"]["agreement_count"], arm_count * 8 - 1
                 )
@@ -155,6 +161,21 @@ class FrozenClaimReviewTests(unittest.TestCase):
                     result["study_manifest_sha256"], manifest["manifest_sha256"]
                 )
                 self.assertFalse(result["human_independence_verified"])
+                interval = result["family_cluster_agreement"]
+                self.assertEqual(interval["sampled_families"], 2)
+                self.assertEqual(interval["families_with_claims"], 2)
+                self.assertEqual(
+                    set(interval["comparisons"]),
+                    {"reviewers", "machine_first", "machine_second"},
+                )
+                self.assertEqual(
+                    interval["comparisons"]["reviewers"]["agreement_rate"][
+                        "defined_draws"
+                    ],
+                    2000,
+                )
+                for row in custody["references"].values():
+                    self.assertNotIn(row["family"], json.dumps(interval))
                 self.assertNotIn("synthetic test only", json.dumps(result))
                 with self.assertRaisesRegex(ValueError, "expected partition"):
                     comparison(*args)
@@ -186,3 +207,50 @@ class FrozenClaimReviewTests(unittest.TestCase):
         windows["win"]["eventdata"]["targetUserName"] = "UNRECOGNIZED-PRIVATE-TEXT"
         with self.assertRaisesRegex(ValueError, "synthetic principals"):
             visible_evidence(observation)
+
+    def test_clustered_agreement_keeps_empty_and_correlated_families(self):
+        references = {
+            "a1": {"family": "a"},
+            "a2": {"family": "a"},
+            "b1": {"family": "b"},
+            "b2": {"family": "b"},
+        }
+        paired = {
+            "a1": ("y", "y"),
+            "a2": ("n", "n"),
+            "b1": ("y", "n"),
+            "b2": ("n", "y"),
+        }
+        comparisons = {"rehearsal": (("y", "n"), paired)}
+        result = family_cluster_agreement(references, comparisons, 3)
+        self.assertEqual(
+            result,
+            family_cluster_agreement(
+                dict(reversed(list(references.items()))), comparisons, 3
+            ),
+        )
+        self.assertEqual(result["families_with_claims"], 2)
+        values = result["comparisons"]["rehearsal"]
+        self.assertEqual(values["agreement_rate"]["interval"], [0.0, 1.0])
+        self.assertEqual(values["cohen_kappa"]["interval"], [-1.0, 1.0])
+        self.assertEqual(
+            values["agreement_rate"]["defined_draws"],
+            values["cohen_kappa"]["defined_draws"],
+        )
+        self.assertGreater(values["agreement_rate"]["defined_draws"], 0)
+        self.assertLess(values["agreement_rate"]["defined_draws"], result["draws_run"])
+
+    def test_clustered_agreement_keeps_undefined_kappa_and_one_family_null(self):
+        references = {"a": {"family": "a"}, "b": {"family": "b"}}
+        comparisons = {"rehearsal": (("y", "n"), {"a": ("y", "y"), "b": ("y", "y")})}
+        varied_clusters = family_cluster_agreement(references, comparisons, 2)
+        values = varied_clusters["comparisons"]["rehearsal"]
+        self.assertEqual(values["agreement_rate"]["interval"], [1.0, 1.0])
+        self.assertEqual(values["cohen_kappa"], {"interval": None, "defined_draws": 0})
+        references["b"]["family"] = "a"
+        single = family_cluster_agreement(references, comparisons, 2)
+        self.assertEqual(single["draws_run"], 0)
+        self.assertEqual(
+            single["comparisons"]["rehearsal"]["agreement_rate"],
+            {"interval": None, "defined_draws": 0},
+        )

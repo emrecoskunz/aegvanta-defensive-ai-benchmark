@@ -209,6 +209,7 @@ def main():
                 binding_fields=BINDINGS,
                 first_sha256=args.first_sha256,
                 second_sha256=args.second_sha256,
+                include_family_intervals=True,
             )
             write_json(args.out, result)
     except (
