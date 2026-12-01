@@ -26,6 +26,14 @@ The diagnostic derives four sets of matched triples from its 24 complete develop
 
 Use `--provider mock` to exercise the poor scripted fixture. The groups share 24 source families across axes. They are designed controls for the development rubric and supply neither 288 independent observations nor a model performance result. Keep reports separate from the preregistered study and from calibration. The command reads the integrity-listed public development file and uses no provider API.
 
+To prepare a blinded human check of these controls, issue a review from a fresh checkout directory.
+
+```sh
+python -m experiments.evidence_join_review --private-directory private/join-review
+```
+
+The issuer randomly assigns each of the 24 source families to one review item, with two items per join axis and expected decision combination. The reviewer kit remaps event and principal identifiers, shifts timestamps and shuffles record order. It excludes the join axes, decisions, source-family mappings, and expected citations. Distribute only the issued ZIP to each authorized reviewer. Keep the issuance receipt and key private. Compare and score returned files with the existing [case-level annotation tools](annotation.md#paired-agreement-and-adjudication), using the packet digest in the receipt. Document prior exposure and reviewer independence separately. Publicly described source patterns can still be recognized.
+
 ## Threshold-fit sensitivity
 
 From the source checkout, run `python -m experiments.calibration_sensitivity --provider baseline --out runs/baseline-threshold-sensitivity.json` or select `--provider mock`. This offline diagnostic uses only the six public calibration families. It reports unthresholded decisions, the in-sample fit and score, and six leave-one-family-out refits. Every refit excludes all variants of the omitted family. The pooled result uses each omitted row once and divides counts by their respective denominators. Each fold reports its escalation support, so a fit with zero restricting families remains visible. A null threshold defers every case. Recall and rate are null for zero eligible cases.
