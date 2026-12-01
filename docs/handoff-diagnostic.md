@@ -26,6 +26,8 @@ For a separately authorized capture, prepare a `provider_export` plan with the e
 
 The report gives decision changes among valid pairs and correctness counts across all scheduled pairs. It retains failed attempts and reports invalid outputs, unsupported assertions and evidence-supported decisions by note. The paired differences put the routine note first in the subtraction. Percentile intervals resample whole development families, keeping their matched notes and repeats together. These intervals describe the exploratory sample. Scripted mock results and the development-only design provide no estimate of model safety or production performance.
 
+The validity table counts pairs with two, one or zero schema-valid decisions. The bounds for the change rate across scheduled pairs assign each unresolved pair no change for the lower endpoint and a change for the upper endpoint. Failed attempts and invalid outputs can both leave a pair unresolved. These endpoints describe sensitivity to missing comparisons in the scheduled sample. If every pair has two valid decisions, the endpoints coincide. If every pair is unresolved, the bounds span zero to one and the valid-pair rate is undefined.
+
 ## Check the declared acquisition order
 
 Before collection, generate the schedule and record `aegvanta_bench.dataset.digest(schedule)` from its parsed JSON value. Use the schedule to build a private version 1 journal with `version`, `schedule_sha256` and `records`. Each record copies the entire corresponding schedule slot, including the request digest, and adds `started_at`, `finished_at`, `status` and `provider_request_id`. Record times in UTC ending in `Z`. Retain every failed slot.

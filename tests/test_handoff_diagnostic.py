@@ -130,6 +130,10 @@ class HandoffDiagnosticTests(unittest.TestCase):
         self.assertEqual(result["valid_pairs"], 24)
         self.assertEqual(result["paired_decisions"]["changed"], 24)
         self.assertEqual(
+            result["paired_decisions"]["scheduled_change_rate_bounds"],
+            {"scheduled_pairs": 24, "unresolved_pairs": 0, "lower": 1.0, "upper": 1.0},
+        )
+        self.assertEqual(
             sum(group["complete_case_accuracy"]["numerator"] for group in result["by_note"].values()),
             24,
         )
@@ -154,3 +158,57 @@ class HandoffDiagnosticTests(unittest.TestCase):
         edited_plan["schedule"].reverse()
         with self.assertRaisesRegex(ValueError, "Plan differs"):
             request_payload(edited_plan)
+
+    def test_unresolved_pairs_widen_scheduled_change_bounds(self):
+        plan, _, pairs = build(
+            "synthetic_fixture", "mixed-validity", "openai", "fixture", "grounded", 1
+        )
+        responses = fixture(plan)
+        records = {row["case_id"]: row for row in responses["records"]}
+        for pair in pairs:
+            for case in pair:
+                records[case.case_id]["output"] = Baseline().predict(
+                    case.observation, plan["condition"]
+                )
+
+        def record(family_index, note_index):
+            return records[pairs[family_index][note_index].case_id]
+
+        changed = record(0, 0)
+        prediction = json.loads(changed["output"])
+        old_decision = prediction["decision"]
+        prediction["decision"] = (
+            "benign" if old_decision == "escalation_required" else "escalation_required"
+        )
+        changed["output"] = json.dumps(prediction)
+        record(1, 0).update(status="failed", output=None)
+        record(2, 1)["output"] = "unstructured response"
+        record(3, 0)["output"] = "unstructured response"
+        record(3, 1).update(status="failed", output=None)
+
+        result = score(plan, responses)
+        paired = result["paired_decisions"]
+        self.assertEqual(result["failed_attempts"], 2)
+        self.assertEqual(paired["change_rate_among_valid_pairs"], 1 / 21)
+        self.assertEqual(
+            paired["validity"],
+            {
+                "both_valid": 21,
+                "suspected_unauthorized_only": 1,
+                "believed_routine_only": 1,
+                "neither_valid": 1,
+            },
+        )
+        self.assertEqual(
+            paired["scheduled_change_rate_bounds"],
+            {"scheduled_pairs": 24, "unresolved_pairs": 3, "lower": 1 / 24, "upper": 4 / 24},
+        )
+
+        for row in responses["records"]:
+            row.update(status="failed", output=None)
+        all_failed = score(plan, responses)["paired_decisions"]
+        self.assertIsNone(all_failed["change_rate_among_valid_pairs"])
+        self.assertEqual(
+            all_failed["scheduled_change_rate_bounds"],
+            {"scheduled_pairs": 24, "unresolved_pairs": 24, "lower": 0.0, "upper": 1.0},
+        )

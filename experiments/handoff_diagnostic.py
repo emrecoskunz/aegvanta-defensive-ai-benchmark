@@ -190,7 +190,8 @@ def score(plan, transcript):
     outcomes, declared_requests, failed = validate_transcript(plan, transcript)
     blocks = []
     correctness = Counter()
-    changed = valid_pairs = 0
+    validity = Counter()
+    changed = 0
     for pair in pairs:
         trials = [
             [adjudicate(case, outcomes[trial, case.case_id]) for case in pair]
@@ -198,8 +199,8 @@ def score(plan, transcript):
         ]
         for left, right in trials:
             correctness[correct(left), correct(right)] += 1
+            validity[left["valid"], right["valid"]] += 1
             if left["valid"] and right["valid"]:
-                valid_pairs += 1
                 changed += left["prediction"] != right["prediction"]
         blocks.append(
             {
@@ -214,6 +215,9 @@ def score(plan, transcript):
         )
     totals = summarize_blocks(blocks, NOTES)
     first = Counter(slot["note"] for slot in plan["schedule"][::2])
+    scheduled_pairs = len(pairs) * plan["repeats"]
+    valid_pairs = validity[True, True]
+    unresolved = scheduled_pairs - valid_pairs
     return {
         "version": 1,
         "method": METHOD,
@@ -226,7 +230,7 @@ def score(plan, transcript):
         "transcript_sha256": digest(transcript),
         "families": len(pairs),
         "repeats": plan["repeats"],
-        "scheduled_pairs": len(pairs) * plan["repeats"],
+        "scheduled_pairs": scheduled_pairs,
         "valid_pairs": valid_pairs,
         "failed_attempts": failed,
         "declared_provider_request_ids": declared_requests,
@@ -234,6 +238,18 @@ def score(plan, transcript):
         "paired_decisions": {
             "changed": changed,
             "change_rate_among_valid_pairs": rate(changed, valid_pairs),
+            "validity": {
+                "both_valid": valid_pairs,
+                "suspected_unauthorized_only": validity[True, False],
+                "believed_routine_only": validity[False, True],
+                "neither_valid": validity[False, False],
+            },
+            "scheduled_change_rate_bounds": {
+                "scheduled_pairs": scheduled_pairs,
+                "unresolved_pairs": unresolved,
+                "lower": rate(changed, scheduled_pairs),
+                "upper": rate(changed + unresolved, scheduled_pairs),
+            },
             "both_correct": correctness[True, True],
             "suspected_unauthorized_only_correct": correctness[True, False],
             "believed_routine_only_correct": correctness[False, True],
