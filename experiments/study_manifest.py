@@ -54,6 +54,7 @@ DESIGN_FIELDS = (
 GUIDES = ("docs/annotation.md", "docs/claim-review.md")
 COMPANION_SOURCES = (
     "acquisition_order.py",
+    "calibration_family_risk.py",
     "calibration_sensitivity.py",
     "capture_calibration.py",
     "claim_review.py",

@@ -38,7 +38,7 @@ def one_sided_upper(errors, families, alpha):
     return upper
 
 
-def family_outcomes(rows, cutoff):
+def family_outcomes(rows, cutoff, *, alpha=ALPHA / len(CUTOFFS)):
     required = {row["family"] for row in rows if row["truth"] == LABELS[1]}
     false_closures, escalated = set(), set()
     for row, accepted in decisions(rows, cutoff):
@@ -49,9 +49,10 @@ def family_outcomes(rows, cutoff):
         else:
             escalated.add(row["family"])
 
-    upper = one_sided_upper(len(false_closures), len(required), ALPHA / len(CUTOFFS))
+    upper = one_sided_upper(len(false_closures), len(required), alpha)
     return {
         "confidence_cutoff": cutoff,
+        "escalation_required_families": len(required),
         "families_with_false_benign_closure": len(false_closures),
         "families_escalated_without_false_closure": len(escalated - false_closures),
         "families_with_all_required_slots_deferred": len(

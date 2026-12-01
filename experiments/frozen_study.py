@@ -12,6 +12,7 @@ from aegvanta_bench.evidence import adjudicate
 from aegvanta_bench.metrics import paired_outcomes, summarize
 from aegvanta_bench.pilot_audit import read_evidence
 from aegvanta_bench.trials import DEFAULT_DRAWS, DEFAULT_SEED, cluster_intervals
+from experiments.calibration_family_risk import ALPHA, REFERENCE_RISK, family_outcomes
 from experiments.calibration_sensitivity import decisions, summarize_selection
 from experiments.frozen_families import validate_families
 from experiments.frozen_observations import matches, validate_observation
@@ -209,7 +210,7 @@ def request_ids(transcript):
     }
 
 
-def score_arm(cases, plan, transcript, threshold, validated):
+def score_arm(cases, plan, transcript, threshold, validated, *, comparison_arms):
     raw, declared, failed = validated
     trials = [
         [adjudicate(case, raw[trial, case.case_id]) for case in cases]
@@ -226,6 +227,14 @@ def score_arm(cases, plan, transcript, threshold, validated):
             "fit_partition": "pilot/calibration",
             "threshold": threshold,
             "evaluation": summarize_selection(decisions(rows, threshold)),
+            "exploratory_family_false_closure": {
+                "iid_sampling_established": False,
+                "simultaneous_confidence_level": 1 - ALPHA,
+                "multiplicity_adjustment": "bonferroni_over_fixed_arms_within_provider",
+                "comparison_arms": comparison_arms,
+                "illustrative_reference_risk": REFERENCE_RISK,
+                **family_outcomes(rows, threshold, alpha=ALPHA / comparison_arms),
+            },
         },
         "cluster_intervals": cluster_intervals(trials),
         "matched_variants_by_trial": [paired_outcomes(trial) for trial in trials],
@@ -278,7 +287,14 @@ def score_study(manifest, cohort, cases, captures, calibration):
     }
     checked = check_captures(manifest, cohort, captures, calibration)
     results = {
-        arm: score_arm(cases, plan, transcript, cutoffs[arm], validated)
+        arm: score_arm(
+            cases,
+            plan,
+            transcript,
+            cutoffs[arm],
+            validated,
+            comparison_arms=len(checked),
+        )
         for arm, (plan, transcript, validated) in checked.items()
     }
 

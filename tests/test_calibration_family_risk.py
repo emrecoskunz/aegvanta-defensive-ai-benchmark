@@ -44,6 +44,11 @@ class FamilyRiskTests(unittest.TestCase):
         self.assertEqual(strict["families_with_false_benign_closure"], 0)
         self.assertEqual(strict["families_escalated_without_false_closure"], 1)
         self.assertEqual(strict["families_with_all_required_slots_deferred"], 1)
+        fixed = family_outcomes(rows, 0.9, alpha=0.05 / 4)
+        self.assertEqual(fixed["escalation_required_families"], 2)
+        self.assertAlmostEqual(
+            fixed["one_sided_simultaneous_upper_bound_if_iid"], 1 - (0.05 / 4) ** 0.5
+        )
 
     def test_repeats_do_not_inflate_pilot_support_and_scope_is_enforced(self):
         for repeats in (1, 3):

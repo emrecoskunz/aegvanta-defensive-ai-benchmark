@@ -174,6 +174,13 @@ class FrozenStudyTests(unittest.TestCase):
                     self.assertEqual(
                         right["selective_policy"]["evaluation"]["accepted"], 0
                     )
+                    risk = right["selective_policy"]["exploratory_family_false_closure"]
+                    self.assertEqual(
+                        risk["comparison_arms"], 2 if profile == "openai" else 4
+                    )
+                    self.assertFalse(risk["iid_sampling_established"])
+                    self.assertEqual(risk["escalation_required_families"], 0)
+                    self.assertIsNone(risk["one_sided_simultaneous_upper_bound_if_iid"])
                     pair = outcomes["comparison"]
                     self.assertEqual(
                         pair["complete_case_pairs"]["grounded_only_correct"], 1
