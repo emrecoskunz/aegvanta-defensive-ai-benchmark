@@ -40,6 +40,8 @@ python -m experiments.frozen_study normalize "${study[@]}" \
 
 Repeat those steps for the grounded condition with a distinct capture ID. The adapter constructs requests from observations alone. Each plan stores the exact request digest for every case, and the normalizer checks saved request bodies against that plan. Use the [saved capture format](offline-transcripts.md#import-an-existing-provider-export). Capture acquisition, authorization and proof of provider origin remain separate.
 
+Use [frozen acquisition preparation](frozen-acquisition.md) to materialize the exact request bodies and record a counterbalanced schedule. The acquisition audit checks the declared journal against the captured outcomes.
+
 ```bash
 python -m experiments.frozen_study score "${study[@]}" \
   --references private/references.json \

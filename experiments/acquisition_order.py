@@ -21,22 +21,15 @@ METHOD = "paired_family_counterbalance_v1"
 JOURNAL_FIELDS = {"started_at", "finished_at", "status", "provider_request_id"}
 
 
-def make_schedule(standard, grounded, order_seed):
-    check_plan_pair(standard, grounded)
-    verify_plan(standard)
-    verify_plan(grounded)
+def paired_slots(cases, arms, repeats, order_seed):
     if type(order_seed) is not int or not 0 <= order_seed < 2**64:
         raise ValueError("Order seed must be an unsigned 64-bit integer")
-    arms = {"standard": standard, "grounded": grounded}
-    cases = defaultdict(list)
-    for case in pilot_cases("development"):
-        cases[case.family].append(case.case_id)
     initial_order = sorted(
         cases, key=lambda family: digest(METHOD, order_seed, "arm", family)
     )
     first_arm = {family: index % 2 for index, family in enumerate(initial_order)}
     slots = []
-    for trial in range(1, standard["repeats"] + 1):
+    for trial in range(1, repeats + 1):
         family_order = sorted(
             cases,
             key=lambda family: digest(METHOD, order_seed, "family", trial, family),
@@ -61,13 +54,24 @@ def make_schedule(standard, grounded, order_seed):
                             "request_sha256": arms[condition]["requests"][case_id],
                         }
                     )
+    return slots
+
+
+def make_schedule(standard, grounded, order_seed):
+    check_plan_pair(standard, grounded)
+    verify_plan(standard)
+    verify_plan(grounded)
+    arms = {"standard": standard, "grounded": grounded}
+    cases = defaultdict(list)
+    for case in pilot_cases("development"):
+        cases[case.family].append(case.case_id)
     return {
         "version": 1,
         "method": METHOD,
         "order_seed": order_seed,
         **{field: standard[field] for field in MATCHED_PLAN_FIELDS},
         "plan_sha256": {condition: digest(plan) for condition, plan in arms.items()},
-        "slots": slots,
+        "slots": paired_slots(cases, arms, standard["repeats"], order_seed),
     }
 
 
@@ -75,6 +79,40 @@ def utc_time(value):
     if not isinstance(value, str) or "T" not in value or not value.endswith("Z"):
         raise ValueError("Journal timestamps must be ISO 8601 UTC ending in Z")
     return datetime.fromisoformat(value[:-1] + "+00:00")
+
+
+def slot_key(slot):
+    identity = (slot["condition"], slot["trial"], slot["case_id"])
+    return (slot["model"], *identity) if "model" in slot else identity
+
+
+def audit_journal(schedule, journal, attempts):
+    object_with_fields(journal, {"version", "schedule_sha256", "records"}, "journal")
+    if type(journal["version"]) is not int or journal["version"] != 1:
+        raise ValueError("Unsupported journal version")
+    if journal["schedule_sha256"] != digest(schedule):
+        raise ValueError("Journal belongs to a different schedule")
+    rows, slots = journal["records"], schedule["slots"]
+    if not isinstance(rows, list) or len(rows) != len(slots):
+        raise ValueError(
+            "Journal must include each scheduled attempt, including failures"
+        )
+    previous_end = None
+    for slot, row in zip(slots, rows, strict=True):
+        object_with_fields(row, slot.keys() | JOURNAL_FIELDS, "journal record")
+        if digest({key: row[key] for key in slot}) != digest(slot):
+            raise ValueError(
+                f"Journal order or request differs at sequence {slot['sequence']}"
+            )
+        attempt = attempts[slot_key(slot)]
+        if any(row[key] != attempt[key] for key in ("status", "provider_request_id")):
+            raise ValueError(f"Journal outcome differs at sequence {slot['sequence']}")
+        start, end = utc_time(row["started_at"]), utc_time(row["finished_at"])
+        if end < start or (previous_end is not None and start < previous_end):
+            raise ValueError(
+                f"Journal timestamps overlap or reverse at sequence {slot['sequence']}"
+            )
+        previous_end = end
 
 
 def audit(
@@ -103,33 +141,8 @@ def audit(
             attempts[condition, row["trial"], row["case_id"]] = row
     check_disjoint_request_ids(standard_transcript, grounded_transcript)
 
-    object_with_fields(journal, {"version", "schedule_sha256", "records"}, "journal")
-    if type(journal["version"]) is not int or journal["version"] != 1:
-        raise ValueError("Unsupported journal version")
-    if journal["schedule_sha256"] != schedule_digest:
-        raise ValueError("Journal belongs to a different schedule")
-    rows, slots = journal["records"], rebuilt["slots"]
-    if not isinstance(rows, list) or len(rows) != len(slots):
-        raise ValueError(
-            "Journal must include each scheduled attempt, including failures"
-        )
-    previous_end = None
-    for slot, row in zip(slots, rows, strict=True):
-        object_with_fields(row, slot.keys() | JOURNAL_FIELDS, "journal record")
-        if digest({key: row[key] for key in slot}) != digest(slot):
-            raise ValueError(
-                f"Journal order or request differs at sequence {slot['sequence']}"
-            )
-        attempt = attempts[slot["condition"], slot["trial"], slot["case_id"]]
-        if any(row[key] != attempt[key] for key in ("status", "provider_request_id")):
-            raise ValueError(f"Journal outcome differs at sequence {slot['sequence']}")
-        start, end = utc_time(row["started_at"]), utc_time(row["finished_at"])
-        if end < start or (previous_end is not None and start < previous_end):
-            raise ValueError(
-                f"Journal timestamps overlap or reverse at sequence {slot['sequence']}"
-            )
-        previous_end = end
-
+    audit_journal(rebuilt, journal, attempts)
+    slots = rebuilt["slots"]
     first_counts = defaultdict(Counter)
     for slot in slots[::2]:
         first_counts[slot["trial"]][slot["condition"]] += 1

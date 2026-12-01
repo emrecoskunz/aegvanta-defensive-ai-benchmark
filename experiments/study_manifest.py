@@ -36,10 +36,12 @@ CUSTODY_FIELDS = {
 PREREG_FIELDS = ("primary", "companion_endpoint", "secondary", "unit", "interval")
 GUIDES = ("docs/annotation.md", "docs/claim-review.md")
 COMPANION_SOURCES = (
+    "acquisition_order.py",
     "calibration_sensitivity.py",
     "capture_calibration.py",
     "claim_review.py",
     "custodian_export.py",
+    "frozen_acquisition.py",
     "frozen_claim_review.py",
     "frozen_study.py",
     "frozen_usage.py",
