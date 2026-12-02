@@ -1,10 +1,13 @@
 import json
+import subprocess
+import sys
 import unittest
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from aegvanta_bench.annotation import compare, compare_files, issue
+from experiments.case_review_receipt import review_receipt
 
 
 class AnnotationAgreementTests(unittest.TestCase):
@@ -119,3 +122,72 @@ class AnnotationAgreementTests(unittest.TestCase):
             self.assertEqual(
                 compare(packet, rows, list(reversed(rows)))["item_count"], 24
             )
+
+    def write_locked_review(self, root):
+        key = {}
+        for packet, rating in zip(self.packet, self.first):
+            key[packet["item"]] = {
+                "decision": rating["decision"],
+                "required_ids": rating["evidence_ids"],
+                "available_ids": [ref["id"] for ref in packet["observation"]["evidence"]],
+            }
+        documents = dict(packet=self.packet, key=key, first=self.first, second=self.second)
+        paths = {name: root / f"{name}.json" for name in documents}
+        digests = {}
+        for name, document in documents.items():
+            raw = json.dumps(document).encode()
+            paths[name].write_bytes(raw)
+            digests[name] = sha256(raw).hexdigest()
+        return paths, digests
+
+    def test_locked_case_review_receipt_cli_preserves_both_outcomes(self):
+        with TemporaryDirectory() as temp:
+            paths, digests = self.write_locked_review(Path(temp))
+            result = subprocess.run(
+                [
+                    sys.executable, "-m", "experiments.case_review_receipt",
+                    *map(str, paths.values()),
+                    *(part for name, value in digests.items() for part in (f"--{name}-sha256", value)),
+                    "--source", "synthetic_fixture",
+                ],
+                cwd=Path(__file__).resolve().parents[1],
+                capture_output=True,
+                check=True,
+            )
+            report = json.loads(result.stdout)
+            self.assertEqual(report["sha256"], digests)
+            self.assertEqual(report["review_source"], "synthetic_fixture")
+            self.assertFalse(report["human_independence_verified"])
+            self.assertEqual(report["agreement"], compare(self.packet, self.first, self.second))
+            scores = report["reference_comparisons"]
+            self.assertTrue(all(row["decision_agreement"] for row in scores["first"]))
+            self.assertFalse(scores["second"][0]["decision_agreement"])
+            self.assertFalse(scores["second"][0]["semantic_agreement"])
+            self.assertNotIn(b"fixture rationale", result.stdout)
+
+    def test_locked_case_review_rejects_ambiguous_or_unpaired_sources(self):
+        with TemporaryDirectory() as temp:
+            paths, digests = self.write_locked_review(Path(temp))
+            for source in ("key", "first"):
+                original = paths[source].read_bytes()
+                modified = original.replace(
+                    b'"decision":', b'"decision":"escalation_required","decision":', 1
+                )
+                paths[source].write_bytes(modified)
+                with self.subTest(source=source, original_digest=True):
+                    with self.assertRaisesRegex(ValueError, "differs from the recorded digest"):
+                        review_receipt(paths, digests, "synthetic_fixture")
+                with self.subTest(source=source, original_digest=False):
+                    updated = {**digests, source: sha256(modified).hexdigest()}
+                    with self.assertRaisesRegex(ValueError, "Duplicate JSON key"):
+                        review_receipt(paths, updated, "synthetic_fixture")
+                paths[source].write_bytes(original)
+            key = json.loads(paths["key"].read_bytes())
+            key["a"]["required_ids"] = ["b1"]
+            modified = json.dumps(key).encode()
+            paths["key"].write_bytes(modified)
+            updated = {**digests, "key": sha256(modified).hexdigest()}
+            with self.assertRaisesRegex(ValueError, "outside its item"):
+                review_receipt(paths, updated, "synthetic_fixture")
+            with self.assertRaisesRegex(ValueError, "separate rating files"):
+                review_receipt({**paths, "second": paths["first"]}, updated, "synthetic_fixture")

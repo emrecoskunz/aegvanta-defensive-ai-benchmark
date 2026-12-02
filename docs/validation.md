@@ -93,6 +93,8 @@ The runtime protocol digest covers the packaged Python and JSON files. A source 
 
 The release tests run the public pilot contract check. Run `python -m ci.public_pilot_contract` from the source checkout to verify the export fields, case counts and unique case IDs across development and calibration. The check rejects duplicate JSON keys and nonfinite JSON constants in the manifest and exports. It applies the export checks to the same bytes it checks against the manifest.
 
+For development case reviews, the [custody receipt](case-review-receipt.md) computes paired agreement and reference comparisons from the same locked packet, ratings and reference files.
+
 A coordinator can prepare [blinded typed-claim controls](claim-control-method.md) for a paired human review of reference validity and semantic support.
 
 For offline repeats run `python -m aegvanta_bench run --provider mock --repeats 3 --out runs/mock-three.json`. The first trial has the standard report layout. Later trials retain their rows and metrics. The confidence intervals resample entire families with all their repeats and variants. Percentile limits can collapse for constant outcomes, and six families yield unstable limits. Repeating a deterministic fixture adds no independent evidence. Use distinct experiment records, model snapshots, prompt digests and funding attribution for future real-model trials. Independently review evidence semantics before freezing the final protocol.
