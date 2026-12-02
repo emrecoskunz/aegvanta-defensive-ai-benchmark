@@ -5,7 +5,9 @@ import unittest
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
+from aegvanta_bench.__main__ import write_json
 from experiments.claim_review import comparison, intake, issue, prepare
 from experiments.offline_transcripts import fixture_transcript, make_plan
 
@@ -127,6 +129,25 @@ class ClaimReviewTests(unittest.TestCase):
                 comparison(*args[:5], "0" * 64, args[6])
             with self.assertRaisesRegex(ValueError, "Packet digest"):
                 comparison(*args[:4], "0" * 64, *args[5:])
+
+    def test_semantic_packet_issue_retries_after_custodian_write_failure(self):
+        def write(path, data):
+            if path.name == "custodian.json":
+                raise OSError("test custodian write failure")
+            write_json(path, data)
+
+        with TemporaryDirectory() as temp:
+            parent = Path(temp)
+            root = parent / "review"
+            with patch("experiments.claim_review.write_json", write):
+                with self.assertRaisesRegex(OSError, "custodian write failure"):
+                    self._issue(root)
+            self.assertEqual(list(parent.iterdir()), [])
+            packet, key, *_ = self._issue(root)
+            custody = json.loads(key.read_bytes())
+            self.assertEqual(
+                custody["packet_file_sha256"], sha256(packet.read_bytes()).hexdigest()
+            )
 
     def test_entirely_failed_trial_remains_reportable(self):
         for row in self.transcript["records"]:

@@ -5,6 +5,7 @@ import unittest
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 from aegvanta_bench.annotation import compare, compare_files, issue
 from experiments.case_review_receipt import review_receipt
@@ -122,6 +123,60 @@ class AnnotationAgreementTests(unittest.TestCase):
             self.assertEqual(
                 compare(packet, rows, list(reversed(rows)))["item_count"], 24
             )
+
+    def test_packet_issue_retries_after_key_write_failure(self):
+        original = Path.write_text
+
+        def write(path, *args, **kwargs):
+            if path.name == "custodian-key.json":
+                raise OSError("test key write failure")
+            return original(path, *args, **kwargs)
+
+        with TemporaryDirectory() as temp:
+            parent = Path(temp)
+            root = parent / "review"
+            with patch.object(Path, "write_text", write):
+                with self.assertRaisesRegex(OSError, "key write failure"):
+                    issue(root)
+            self.assertEqual(list(parent.iterdir()), [])
+            issue(root)
+            self.assertEqual(
+                {file.name for file in root.iterdir()},
+                {"packet.json", "blank.json", "custodian-key.json"},
+            )
+
+    def test_issuance_retries_only_transient_windows_rename_errors(self):
+        rename = Path.rename
+        for scenario, winerror, transient, expected_attempts in (
+            ("sharing violation", 32, True, 2),
+            ("access denied during rename", 5, True, 2),
+            ("permanent access denied", 5, False, 5),
+            ("other permission error", None, False, 1),
+        ):
+            with self.subTest(scenario=scenario), TemporaryDirectory() as temp:
+                parent = Path(temp)
+                root = parent / "review"
+                attempts = 0
+
+                def rename_or_fail(path, target):
+                    nonlocal attempts
+                    attempts += 1
+                    if transient and attempts > 1:
+                        return rename(path, target)
+                    error = PermissionError("test directory rename failure")
+                    error.winerror = winerror
+                    raise error
+
+                with patch.object(Path, "rename", rename_or_fail):
+                    if transient:
+                        issue(root)
+                    else:
+                        with self.assertRaisesRegex(PermissionError, "rename failure"):
+                            issue(root)
+                self.assertEqual(attempts, expected_attempts)
+                self.assertEqual(list(parent.iterdir()), [root] if transient else [])
+                if transient:
+                    self.assertTrue((root / "custodian-key.json").is_file())
 
     def write_locked_review(self, root):
         key = {}

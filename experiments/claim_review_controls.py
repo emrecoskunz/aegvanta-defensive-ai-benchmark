@@ -7,6 +7,7 @@ from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from aegvanta_bench.__main__ import write_json
+from aegvanta_bench.annotation import staged_review_directory
 from aegvanta_bench.dataset import LABELS, digest, pilot_cases
 from aegvanta_bench.providers import claim
 from experiments.claim_review import issue
@@ -115,10 +116,8 @@ def sha_file(file):
     return sha256(file.read_bytes()).hexdigest()
 
 
-def issue_packet(directory):
+def _write_control_review(root):
     plan, transcript, controls = make_controls()
-    root = Path(directory)
-    root.mkdir(parents=True, exist_ok=False)
     custody = root / "custody"
     issue(plan, transcript, 1, custody)
     write_json(custody / "plan.json", plan)
@@ -171,7 +170,12 @@ def issue_packet(directory):
             "authored_controls_sha256": sha_file(custody / "authored-controls.json"),
         },
     )
-    return packet
+
+
+def issue_packet(directory):
+    with staged_review_directory(directory) as root:
+        _write_control_review(root)
+    return Path(directory) / "reviewer-packet.zip"
 
 
 def main():

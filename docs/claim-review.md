@@ -12,6 +12,8 @@ python -m experiments.claim_review issue --plan runs/replay-plan.json --transcri
 
 Record the SHA-256 of the exact bytes of `packet.json` and `custodian.json` when you issue them. Distribute just the packet, blank template and this guide privately. The packet has remapped case, event and actor identifiers, shifted timestamps and shuffled items. It excludes the model identity, decision, confidence, unverified handoff and automated judgments. Keep the custody file, captures and original identities of reviewers private. Reviewers work independently on separate copies of the same packet and must avoid looking up the generator, reference decisions or each other's ratings. Public pilot observations permit retrospective linkage. Record any prior exposure privately.
 
+For development and frozen study issuance, use the completed directory after the [bundle publication step](annotation.md). The frozen study command prepares the issuance receipt before its reviewer directory becomes available.
+
 ## Reviewer
 
 For each entry in `items`, open its corresponding entry in `observations`. Use the surrounding records to interpret identifiers and the control in scope, then assess only whether the listed citations establish the predicate.

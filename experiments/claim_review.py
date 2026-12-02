@@ -14,6 +14,7 @@ from aegvanta_bench.annotation import (
     SUPPORT_RATINGS,
     categorical_agreement,
     mask,
+    staged_review_directory,
 )
 from aegvanta_bench.dataset import canonical, digest, pilot_cases
 from aegvanta_bench.evidence import parse_prediction, supports
@@ -129,10 +130,9 @@ def write_packet_files(root, packet):
 
 def issue(plan, transcript, trial, dest):
     packet, custody = prepare(plan, transcript, trial)
-    root = Path(dest)
-    root.mkdir(parents=True, exist_ok=False)
-    custody["packet_file_sha256"] = write_packet_files(root, packet)
-    write_json(root / "custodian.json", custody)
+    with staged_review_directory(dest) as root:
+        custody["packet_file_sha256"] = write_packet_files(root, packet)
+        write_json(root / "custodian.json", custody)
 
 
 def ratings_for(entries, assigned):

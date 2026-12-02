@@ -3,10 +3,9 @@
 import argparse
 import secrets
 from hashlib import sha256
-from pathlib import Path
 
 from aegvanta_bench.__main__ import write_json
-from aegvanta_bench.annotation import REVIEW_SOURCES
+from aegvanta_bench.annotation import REVIEW_SOURCES, staged_review_directory
 from aegvanta_bench.dataset import digest
 from experiments.claim_review import build_claim_packet, comparison, write_packet_files
 from experiments.frozen_observations import evidence_for_review
@@ -125,8 +124,11 @@ def issue_review(manifest, cohort, review_plan, captures, calibration, dest):
     packet, custody = prepare_review(
         manifest, cohort, review_plan, captures, calibration
     )
-    directory = Path(dest)
-    directory.mkdir(parents=True, exist_ok=False)
+    with staged_review_directory(dest) as directory:
+        _write_study_review(directory, packet, custody)
+
+
+def _write_study_review(directory, packet, custody):
     reviewer = directory / "reviewer"
     private = directory / "custody"
     reviewer.mkdir()

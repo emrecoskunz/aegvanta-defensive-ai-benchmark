@@ -5,6 +5,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
+from aegvanta_bench.__main__ import write_json
 from aegvanta_bench.providers import Mock
 from experiments.claim_review import comparison
 from experiments.frozen_claim_review import (
@@ -54,6 +55,28 @@ def review_fixture(profile):
 
 
 class FrozenClaimReviewTests(unittest.TestCase):
+    def test_study_review_is_withheld_after_final_receipt_write_failure(self):
+        fixture = review_fixture("openai")
+
+        def write(path, data):
+            if path.name == "issue-receipt.json":
+                raise OSError("test final receipt write failure")
+            write_json(path, data)
+
+        with TemporaryDirectory() as temp:
+            parent = Path(temp)
+            root = parent / "review"
+            with patch("experiments.frozen_claim_review.write_json", write):
+                with self.assertRaisesRegex(OSError, "final receipt write failure"):
+                    issue_review(*fixture, root)
+            self.assertEqual(list(parent.iterdir()), [])
+            issue_review(*fixture, root)
+            receipt = json.loads((root / "custody/issue-receipt.json").read_bytes())
+            packet = root / "reviewer/packet.json"
+            self.assertEqual(
+                receipt["packet_sha256"], sha256(packet.read_bytes()).hexdigest()
+            )
+
     def test_pooled_reviewer_packet_excludes_custody_and_preserves_all_sampled_slots(
         self,
     ):

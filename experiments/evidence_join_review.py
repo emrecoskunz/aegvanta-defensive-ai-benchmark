@@ -5,17 +5,14 @@ import hmac
 import secrets
 from collections import Counter
 from datetime import timedelta
-from errno import ENOTEMPTY
 from functools import partial
 from hashlib import sha256
 from itertools import product
-from os.path import lexists
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from aegvanta_bench.__main__ import write_json
-from aegvanta_bench.annotation import mask
+from aegvanta_bench.annotation import mask, staged_review_directory
 from aegvanta_bench.dataset import LABELS, canonical
 from experiments.evidence_join_controls import (
     AXES,
@@ -84,7 +81,6 @@ def prepare(root):
 
 def _write_review_bundle(repo, destination):
     packet, blank, key, development_hash = prepare(repo)
-    destination.mkdir(parents=True, exist_ok=False)
     reviewer = destination / "reviewer"
     custody = destination / "custody"
     write_json(reviewer / "packet.json", packet)
@@ -128,26 +124,12 @@ def _write_review_bundle(repo, destination):
             ).hexdigest(),
         },
     )
-    return archive_file
 
 
 def issue(repo, destination):
-    destination = Path(destination)
-    if lexists(destination):
-        raise FileExistsError(str(destination))
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    with TemporaryDirectory(prefix=".review-", dir=destination.parent) as temporary:
-        staged = Path(temporary) / "bundle"
-        archive = _write_review_bundle(repo, staged)
-        if lexists(destination):
-            raise FileExistsError(str(destination))
-        try:
-            staged.rename(destination)
-        except OSError as error:
-            if error.errno == ENOTEMPTY:
-                raise FileExistsError(str(destination)) from error
-            raise
-    return destination / archive.name
+    with staged_review_directory(destination) as stage:
+        _write_review_bundle(repo, stage)
+    return Path(destination) / "reviewer-kit.zip"
 
 
 def main():

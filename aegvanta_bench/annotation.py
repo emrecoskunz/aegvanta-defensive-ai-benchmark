@@ -5,14 +5,46 @@ import hashlib
 import hmac
 import json
 import secrets
+from contextlib import contextmanager
 from datetime import datetime, timedelta
+from errno import ENOTEMPTY
 from functools import partial
+from os.path import lexists
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from time import sleep
 
 from .dataset import LABELS, pilot_cases
 
 SUPPORT_RATINGS = ("supported", "contradicted", "unestablished")
 REVIEW_SOURCES = ("synthetic_fixture", "declared_human")
+
+
+@contextmanager
+def staged_review_directory(destination):
+    """Publish all reviewer and custody files together in a fresh directory."""
+    target = Path(destination)
+    if lexists(target):
+        raise FileExistsError(str(target))
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(prefix=".review-", dir=target.parent) as temporary:
+        stage = Path(temporary) / "bundle"
+        stage.mkdir(mode=0o700)
+        yield stage
+        for delay in (0.05, 0.1, 0.2, 0.4, None):
+            if lexists(target):
+                raise FileExistsError(str(target))
+            try:
+                stage.rename(target)
+            except OSError as error:
+                if error.errno == ENOTEMPTY:
+                    raise FileExistsError(str(target)) from error
+                # Windows can briefly deny a move while another process opens a file.
+                if delay is None or getattr(error, "winerror", None) not in (5, 32):
+                    raise
+                sleep(delay)
+            else:
+                break
 
 
 def mask(value, refs, delta, identity):
@@ -31,8 +63,11 @@ def mask(value, refs, delta, identity):
 
 
 def issue(root):
-    root = Path(root)
-    root.mkdir(parents=True, exist_ok=False)
+    with staged_review_directory(root) as stage:
+        _write_pilot_review(stage)
+
+
+def _write_pilot_review(root):
     secret = secrets.token_bytes(32)
 
     def alias(*parts):

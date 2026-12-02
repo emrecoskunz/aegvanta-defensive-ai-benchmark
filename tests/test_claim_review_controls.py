@@ -3,8 +3,10 @@ import unittest
 from collections import Counter
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 from zipfile import ZipFile
 
+from aegvanta_bench.__main__ import write_json
 from aegvanta_bench.dataset import pilot_cases
 from aegvanta_bench.evidence import PREDICATES, parse_prediction, supports
 from experiments.claim_review import comparison
@@ -12,6 +14,23 @@ from experiments.claim_review_controls import issue_packet, make_controls, sha_f
 
 
 class ClaimReviewControlTests(unittest.TestCase):
+    def test_control_archive_is_withheld_after_manifest_write_failure(self):
+        def write(path, data):
+            if path.name == "manifest.json":
+                raise OSError("test manifest write failure")
+            write_json(path, data)
+
+        with TemporaryDirectory() as temp:
+            parent = Path(temp)
+            root = parent / "review"
+            with patch("experiments.claim_review_controls.write_json", write):
+                with self.assertRaisesRegex(OSError, "manifest write failure"):
+                    issue_packet(root)
+            self.assertEqual(list(parent.iterdir()), [])
+            archive = issue_packet(root)
+            receipt = json.loads((root / "custody/manifest.json").read_bytes())
+            self.assertEqual(receipt["reviewer_zip_sha256"], sha_file(archive))
+
     def test_authored_controls_are_balanced_and_use_only_local_records(self):
         plan, transcript, controls = make_controls()
         cases = {case.case_id: case for case in pilot_cases("development")}
