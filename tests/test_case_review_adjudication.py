@@ -6,7 +6,12 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from experiments.case_review_adjudication import checked_returns, prepare, seal
+from experiments.case_review_adjudication import (
+    checked_returns,
+    prepare,
+    reconcile,
+    seal,
+)
 
 
 class CaseReviewAdjudicationTests(unittest.TestCase):
@@ -52,6 +57,28 @@ class CaseReviewAdjudicationTests(unittest.TestCase):
         return {
             name: self.write(root, name, getattr(self, name))
             for name in ("packet", "first", "second", "kit", "returns")
+        }
+
+    def custody_inputs(self, root):
+        inputs = self.inputs(root)
+        key = {
+            item: {
+                "available_ids": [item + "1", item + "2"],
+                "required_ids": [item + "1"],
+                "variant": group,
+                "decision": decision,
+            }
+            for item, group, decision in (
+                ("a", "actor", "escalation_required"),
+                ("b", "host", "benign"),
+                ("c", "actor", "insufficient_evidence"),
+                ("d", "host", "benign"),
+            )
+        }
+        return {
+            **inputs,
+            "receipt": self.write(root, "receipt", seal(inputs, "synthetic_fixture")),
+            "key": self.write(root, "key", key),
         }
 
     def test_prepare_shares_only_disputed_original_observations_and_empty_fields(self):
@@ -155,3 +182,82 @@ class CaseReviewAdjudicationTests(unittest.TestCase):
             report = seal(inputs, "synthetic_fixture")
         self.assertEqual(report["resolved_items"] + report["unresolved_items"], 0)
         self.assertFalse(report["human_independence_verified"])
+
+    def test_custody_reports_distinct_original_and_resolved_denominators(self):
+        with TemporaryDirectory() as root:
+            inputs = self.custody_inputs(root)
+            report = reconcile(inputs, "synthetic_fixture")
+        self.assertFalse(report["human_independence_verified"])
+        self.assertFalse(report["reference_updated"])
+        self.assertEqual(
+            report["sha256"], {name: item[1] for name, item in inputs.items()}
+        )
+        escalating = report["by_reference"]["escalation_required"]
+        self.assertEqual(escalating["original"]["first"]["matches"]["decision"], 0)
+        self.assertEqual(escalating["original"]["second"]["matches"]["decision"], 1)
+        third = escalating["follow_up"]["resolved"]
+        self.assertEqual(third["ratings"], 1)
+        self.assertEqual(third["matches"]["decision"], 1)
+        self.assertEqual(third["matches"]["exact_citation_set"], 0)
+        insufficient = report["by_reference"]["insufficient_evidence"]
+        self.assertEqual(insufficient["follow_up"]["disputed_items"], 1)
+        self.assertEqual(insufficient["follow_up"]["unresolved_items"], 1)
+        self.assertEqual(insufficient["follow_up"]["resolved"]["ratings"], 0)
+        joins = report["by_packet_group_and_reference"]
+        self.assertEqual(joins["host"]["escalation_required"]["items"], 0)
+        self.assertEqual(joins["host"]["benign"]["original"]["first"]["ratings"], 2)
+        self.assertEqual(
+            joins["logon_type"]["benign"]["follow_up"]["resolved"]["ratings"], 0
+        )
+        text = json.dumps(report)
+        self.assertNotIn('"a1"', text)
+        self.assertNotIn("private first rationale", text)
+
+    def test_custody_rebuilds_seal_before_using_key_and_preserves_key_binding(self):
+        with TemporaryDirectory() as root:
+            inputs = self.custody_inputs(root)
+            receipt = json.loads(inputs["receipt"][0].read_bytes())
+            receipt["unresolved_items"] = 0
+            tampered = self.write(root, "changed-receipt", receipt)
+            with self.assertRaisesRegex(ValueError, "receipt digest"):
+                reconcile(
+                    {**inputs, "receipt": (tampered[0], inputs["receipt"][1])},
+                    "synthetic_fixture",
+                )
+            with self.assertRaisesRegex(ValueError, "differs from its locked inputs"):
+                reconcile({**inputs, "receipt": tampered}, "synthetic_fixture")
+            key = json.loads(inputs["key"][0].read_bytes())
+            key["a"]["variant"] = "complete"
+            changed_key = self.write(root, "changed-key", key)
+            with self.assertRaisesRegex(ValueError, "key digest"):
+                reconcile(
+                    {**inputs, "key": (changed_key[0], inputs["key"][1])},
+                    "synthetic_fixture",
+                )
+            with self.assertRaisesRegex(ValueError, "recognized set of packet groups"):
+                reconcile({**inputs, "key": changed_key}, "synthetic_fixture")
+
+    def test_custody_accepts_standard_pilot_variants_with_no_follow_up(self):
+        self.second = deepcopy(self.first)
+        self.kit, _ = prepare(self.packet, self.first, self.second)
+        self.returns = []
+        with TemporaryDirectory() as root:
+            inputs = self.custody_inputs(root)
+            key = json.loads(inputs["key"][0].read_bytes())
+            for row, variant in zip(
+                key.values(), ("complete", "missing", "missing", "misleading")
+            ):
+                row["variant"] = variant
+            inputs["key"] = self.write(root, "pilot-key", key)
+            report = reconcile(inputs, "synthetic_fixture")
+        self.assertEqual(
+            set(report["by_packet_group_and_reference"]),
+            {
+                "complete",
+                "missing",
+                "misleading",
+            },
+        )
+        for row in report["by_reference"].values():
+            self.assertEqual(row["follow_up"]["disputed_items"], 0)
+            self.assertEqual(row["follow_up"]["resolved"]["ratings"], 0)

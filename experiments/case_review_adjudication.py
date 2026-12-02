@@ -1,4 +1,4 @@
-"""Issue and seal a third blinded assessment of disputed development cases."""
+"""Issue, seal and reconcile a third blinded assessment of development cases."""
 
 import argparse
 from hashlib import sha256
@@ -9,14 +9,22 @@ from aegvanta_bench.annotation import (
     REVIEW_SOURCES,
     compare,
     packet_citations,
+    score,
     validate_ratings,
 )
-from aegvanta_bench.dataset import digest
-from experiments.case_review_receipt import read_locked_json
+from aegvanta_bench.dataset import LABELS, VARIANTS, digest
+from experiments.case_review_receipt import read_locked_json, validate_key
+from experiments.evidence_join_controls import AXES
 from experiments.offline_transcripts import object_with_fields
 
 FIELDS = ("decision", "evidence_ids", "compromise_claim")
 ORIGINALS = ("packet", "first", "second")
+SEALED_FILES = (*ORIGINALS, "kit", "returns")
+MATCH_FIELDS = {
+    "decision": "decision_agreement",
+    "exact_citation_set": "citation_set_agreement",
+    "compromise_claim": "semantic_agreement",
+}
 RETURN_FIELDS = {*FIELDS, "item", "status", "rationale"}
 
 
@@ -87,7 +95,7 @@ def value(row, field):
     return set(row[field]) if field == "evidence_ids" else row[field]
 
 
-def seal(inputs, source):
+def assessed_review(inputs, source):
     if source not in REVIEW_SOURCES:
         raise ValueError("Unknown review source")
     third_path = Path(inputs["returns"][0])
@@ -126,18 +134,106 @@ def seal(inputs, source):
                 comparisons[field]["matches_second"] += 1
             else:
                 comparisons[field]["matches_neither"] += 1
-    return {
+    receipt = {
         "version": 1,
         "review_source": source,
         "human_independence_verified": False,
         "adjudication_overwrites_original_ratings": False,
-        "sha256": {name: inputs[name][1] for name in (*ORIGINALS, "kit", "returns")},
+        "sha256": {name: inputs[name][1] for name in SEALED_FILES},
         "initial_agreement": agreement,
         "resolved_items": len(resolved),
         "unresolved_items": len(unresolved),
         "resolved_disputed_fields": comparisons,
         "changed_initially_agreed_fields": reconsiderations,
         "dispositions": dispositions,
+    }
+    return receipt, (packet, first, second), resolved
+
+
+def seal(inputs, source):
+    receipt, _, _ = assessed_review(inputs, source)
+    return receipt
+
+
+def count_matches(rows):
+    return {
+        "ratings": len(rows),
+        "matches": {
+            name: sum(row[field] for row in rows)
+            for name, field in MATCH_FIELDS.items()
+        },
+    }
+
+
+def reconcile(inputs, source):
+    computed, (packet, first, second), resolved = assessed_review(inputs, source)
+    receipt = read_locked_json(*inputs["receipt"], "assessment receipt")
+    if digest(receipt) != digest(computed):
+        raise ValueError("Assessment receipt differs from its locked inputs")
+    key = read_locked_json(*inputs["key"], "custodian key")
+    validate_key(packet, key)
+    assigned_groups = {row.get("variant") for row in key.values()}
+    groups = next(
+        (scheme for scheme in (VARIANTS, AXES) if assigned_groups <= set(scheme)),
+        None,
+    )
+    if groups is None:
+        raise ValueError("Custodian key must use one recognized set of packet groups")
+    comparisons = {
+        reviewer: {row["item"]: row for row in score(assigned, ratings)}
+        for reviewer, assigned, ratings in (
+            ("first", key, first),
+            ("second", key, second),
+            ("third", {item: key[item] for item in resolved}, list(resolved.values())),
+        )
+    }
+    dispositions = {row["item"]: row["status"] for row in computed["dispositions"]}
+
+    def summarize(items):
+        third = comparisons["third"]
+        return {
+            "items": len(items),
+            "original": {
+                reviewer: count_matches([comparisons[reviewer][item] for item in items])
+                for reviewer in ("first", "second")
+            },
+            "follow_up": {
+                "disputed_items": sum(item in dispositions for item in items),
+                "unresolved_items": sum(
+                    dispositions.get(item) == "unresolved" for item in items
+                ),
+                "resolved": count_matches(
+                    [third[item] for item in items if item in third]
+                ),
+            },
+        }
+
+    return {
+        "version": 1,
+        "analysis": "private_development_reference_comparison",
+        "review_source": source,
+        "human_independence_verified": False,
+        "reference_updated": False,
+        "sha256": {name: inputs[name][1] for name in (*SEALED_FILES, "receipt", "key")},
+        "by_reference": {
+            label: summarize(
+                [item for item, row in key.items() if row["decision"] == label]
+            )
+            for label in LABELS
+        },
+        "by_packet_group_and_reference": {
+            group: {
+                label: summarize(
+                    [
+                        item
+                        for item, row in key.items()
+                        if row["decision"] == label and row["variant"] == group
+                    ]
+                )
+                for label in LABELS
+            }
+            for group in groups
+        },
     }
 
 
@@ -146,26 +242,37 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     issue = commands.add_parser("prepare")
     finalize = commands.add_parser("seal")
-    for command in (issue, finalize):
+    custody = commands.add_parser("reconcile")
+    for command in (issue, finalize, custody):
         for name in ORIGINALS:
             command.add_argument(
                 f"--{name}", nargs=2, required=True, metavar=("FILE", "SHA256")
             )
         command.add_argument("--out", required=True, type=Path)
-    for name in ("kit", "returns"):
-        finalize.add_argument(
+    for command in (finalize, custody):
+        for name in ("kit", "returns"):
+            command.add_argument(
+                f"--{name}", nargs=2, required=True, metavar=("FILE", "SHA256")
+            )
+        command.add_argument("--source", required=True, choices=REVIEW_SOURCES)
+    for name in ("receipt", "key"):
+        custody.add_argument(
             f"--{name}", nargs=2, required=True, metavar=("FILE", "SHA256")
         )
-    finalize.add_argument("--source", required=True, choices=REVIEW_SOURCES)
     args = parser.parse_args()
     try:
         inputs = {name: getattr(args, name) for name in ORIGINALS}
         if args.command == "prepare":
             result, _ = prepare(*locked_review(inputs))
-        else:
+        elif args.command == "seal":
             result = seal(
-                {**inputs, "kit": args.kit, "returns": args.returns}, args.source
+                {name: getattr(args, name) for name in SEALED_FILES}, args.source
             )
+        else:
+            locked = {
+                name: getattr(args, name) for name in (*SEALED_FILES, "receipt", "key")
+            }
+            result = reconcile(locked, args.source)
         write_json(args.out, result)
         print(sha256(args.out.read_bytes()).hexdigest())
     except (OSError, ValueError, TypeError, KeyError, RecursionError) as error:

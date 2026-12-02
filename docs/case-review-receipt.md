@@ -29,3 +29,13 @@ python -m experiments.case_review_adjudication seal --packet private/review-01/p
 ```
 
 Lock the distinct return file when it arrives. An empty kit can be recorded with an empty return array. The tool recreates the disputed subset, checks every recorded file digest and validates the complete return. The receipt preserves initial agreement and counts resolved and unresolved items. It records whether a third decision on a disputed field matches the first rating, the second or neither. It also counts departures from an initial agreement on a different field. Keep the source observations and rationales in the private custody record. The receipt changes no answer key and authenticates no reviewer. Report judgments on this selected subset separately from agreement on the full packet.
+
+## Private reference reconciliation
+
+When the adjudicator return and assessment receipt have been locked, the custodian can compare all three ratings with the key. Use the key digest recorded at original packet issuance and the receipt digest printed by `seal`.
+
+```sh
+python -m experiments.case_review_adjudication reconcile --packet private/review-01/packet.json PACKET_SHA256 --first private/review-01/reviewer-a.json FIRST_SHA256 --second private/review-01/reviewer-b.json SECOND_SHA256 --kit private/review-01/adjudicator-kit.json KIT_SHA256 --returns private/review-01/adjudicator-return.json RETURN_SHA256 --receipt private/review-01/adjudication-receipt.json RECEIPT_SHA256 --key private/review-01/custodian-key.json CUSTODIAN_SHA256 --source declared_human --out private/review-01/reference-summary.json
+```
+
+The command recomputes the blinded receipt from the locked documents before reading the key. Its private output contains counts per reference decision and per packet variant or join axis. Each original reviewer has a denominator covering the whole group. The third review denominator includes only resolved disputes. The report retains unresolved cases and groups with zero items explicitly. Rubric agreement counts are descriptive and the third review comes from a selected subset. Keep this report private and preserve the original key, even if the third reviewer challenges the rubric. Record any proposed rubric change as a distinct version before final evaluation.
