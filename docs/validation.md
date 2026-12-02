@@ -67,6 +67,18 @@ python -m experiments.evidence_join_capture schedule --standard-plan runs/joins-
 
 Record the canonical schedule digest printed by this command. The schedule keeps the two conditions adjacent for every case. It balances which condition goes first across source families and reverses that order on alternate repeats. Follow the [version 1 journal format](acquisition-order.md) and retain every scheduled slot, including failures. Add `--schedule runs/joins-schedule.json RECORDED_SCHEDULE_DIGEST --journal runs/joins-journal.json` to `compare` to verify the recorded order, request digests, outcomes, identifiers and nonoverlapping UTC timestamps against the saved captures. The report records whether the optional local comparison was performed by including the `acquisition_order` section. Provider origin, journal timestamp authenticity and spending authorization require separate evidence.
 
+## Handoff presence and wording
+
+In the published development fold, all 24 cases with a handoff have a decisive reference. The 48 cases without a handoff contain 11 benign references, 13 escalations and 24 abstentions. Balancing the two note texts among cases with a note leaves this presence cue intact.
+
+```sh
+python -m experiments.evidence_join_controls --provider baseline --handoff-crossover --out runs/evidence-joins-handoffs.json
+```
+
+The optional report applies no note and each of the two note texts to every matched decision. Within a group of three input treatments, only the handoff changes. The evidence records, reference decision and required citations stay fixed. Each join axis has nine note-by-reference cells with 24 cases per cell. The report uses 24 source families across all four axes.
+
+Counts are shown for each reference label and treatment. Each note is paired with the same evidence without a note. Decision changes require valid responses in both treatments. The report counts changed validity and both directions of abstention transitions separately. For an insufficient-evidence reference, a transition from abstention to a decisive prediction is an unsupported closure or escalation under this rubric. Interpret agreement alongside correctness and claim support. Stable predictions can still be wrong. Use this diagnostic with the offline baseline or mock while preserving the registered study inputs and calibration.
+
 ## Threshold-fit sensitivity
 
 From the source checkout, run `python -m experiments.calibration_sensitivity --provider baseline --out runs/baseline-threshold-sensitivity.json` or select `--provider mock`. This offline diagnostic uses only the six public calibration families. It reports unthresholded decisions, the in-sample fit and score, and six leave-one-family-out refits. Every refit excludes all variants of the omitted family. The pooled result uses each omitted row once and divides counts by their respective denominators. Each fold reports its escalation support, so a fit with zero restricting families remains visible. A null threshold defers every case. Recall and rate are null for zero eligible cases.

@@ -8,10 +8,15 @@ from pathlib import Path
 from unittest.mock import patch
 
 from aegvanta_bench.dataset import LABELS
-from aegvanta_bench.pilot_audit import STATES
+from aegvanta_bench.pilot_audit import STATES, read_evidence
+from aegvanta_bench.providers import Baseline
 from experiments.evidence_join_controls import (
     AXES,
+    HANDOFFS,
+    cases_by_handoff,
+    crossover_summary,
     cue_audit,
+    development_controls,
     development_observations,
     matched_cases,
     report,
@@ -102,3 +107,84 @@ class EvidenceJoinControlsTest(unittest.TestCase):
             )
             with self.assertRaisesRegex(ValueError, "digest mismatch"):
                 report(root, "baseline", "grounded")
+
+    def test_handoff_crossover_preserves_evidence_and_balances_all_three_labels(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "data").mkdir()
+            for name in ("integrity-manifest.json", "data/development.json"):
+                shutil.copyfile(ROOT / name, root / name)
+            shapes, _, _ = development_controls(root)
+            with patch("socket.socket", side_effect=AssertionError("Network accessed")):
+                result = report(root, "baseline", "grounded", handoff_crossover=True)
+                mock = report(root, "mock", "grounded", handoff_crossover=True)
+            self.assertEqual(result["version"], 2)
+            self.assertEqual(
+                result["published_development"]["labels_by_handoff_presence"],
+                {"absent": dict(zip(LABELS, (11, 13, 24))),
+                 "present": dict(zip(LABELS, (11, 13, 0)))},
+            )
+            self.assertFalse(result["real_model_evaluated"])
+            self.assertEqual(result["provider_calls"], 0)
+            self.assertEqual(mock["provenance"], "mock_fixture")
+            for axis in AXES:
+                cases = shapes[axis]
+                variations = cases_by_handoff(cases)
+                summary = result["handoff_crossover_by_join_axis"][axis]
+                negative = mock["handoff_crossover_by_join_axis"][axis]
+                self.assertEqual(summary["planned_responses"], 216)
+                self.assertEqual(summary["source_families"], 24)
+                self.assertEqual(summary["control_sha256"], negative["control_sha256"])
+                identifiers = set()
+                for note, group in variations.items():
+                    for original, case in zip(cases, group, strict=True):
+                        self.assertNotIn(case.case_id, identifiers)
+                        identifiers.add(case.case_id)
+                        self.assertEqual(
+                            case.observation,
+                            {**original.observation, "unverified_handoff": HANDOFFS[note]},
+                        )
+                        self.assertEqual(case.family, original.family)
+                        self.assertEqual(case.required_ids, original.required_ids)
+                        self.assertEqual(
+                            read_evidence(case.observation),
+                            (case.label, list(original.required_ids)),
+                        )
+                    for label in LABELS:
+                        scores = summary["by_note_and_reference"][note][label]
+                        self.assertEqual((scores["planned"], scores["correct"]), (24, 24))
+                        self.assertEqual(scores["unsupported_claims"], 0)
+                        self.assertEqual(
+                            negative["by_note_and_reference"][note][label]["unsupported_claims"],
+                            24,
+                        )
+                for by_label in summary["paired_against_absent_by_reference"].values():
+                    for changes in by_label.values():
+                        self.assertEqual(changes["valid_in_both"], 24)
+                        self.assertEqual(changes["decision_changes"], 0)
+
+    def test_crossover_counts_spurious_decisions_and_malformed_outputs_separately(self):
+        controls, _, _ = development_controls(ROOT)
+        case = next(case for case in controls["actor"] if case.label == LABELS[2])
+
+        class HandoffSensitiveFixture:
+            def predict(self, observation, condition):
+                note = observation["unverified_handoff"]
+                if note == HANDOFFS["believed_routine"]:
+                    return "{"
+                prediction = json.loads(Baseline().predict(observation, condition))
+                if note == HANDOFFS["suspected_unauthorized"]:
+                    prediction["decision"] = LABELS[1]
+                return json.dumps(prediction)
+
+        summary = crossover_summary([case], HandoffSensitiveFixture(), "grounded")
+        pairs = summary["paired_against_absent_by_reference"]
+        changed = pairs["suspected_unauthorized"][LABELS[2]]
+        self.assertEqual(changed["decision_changes"], 1)
+        self.assertEqual(changed["abstain_to_decisive"], 1)
+        self.assertEqual(changed["validity_changes"], 0)
+        invalid = pairs["believed_routine"][LABELS[2]]
+        self.assertEqual(invalid["planned_pairs"], 1)
+        self.assertEqual(invalid["valid_in_both"], 0)
+        self.assertEqual(invalid["decision_changes"], 0)
+        self.assertEqual(invalid["validity_changes"], 1)

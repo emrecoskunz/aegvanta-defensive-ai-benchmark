@@ -4,6 +4,7 @@ import argparse
 import json
 from collections import Counter, defaultdict
 from copy import deepcopy
+from dataclasses import replace
 from datetime import datetime, timedelta
 from hashlib import sha256
 from pathlib import Path
@@ -13,10 +14,17 @@ from aegvanta_bench.dataset import CONTROL_FIELDS, LABELS, LOGONS, Case, digest
 from aegvanta_bench.pilot_audit import STATES, read_evidence
 from aegvanta_bench.providers import PROMPTS
 from aegvanta_bench.run import OFFLINE, evaluate, protocol_hash
+from experiments.frozen_observations import SYNTHETIC_HANDOFFS
 
 DESIGN = "development_evidence_joins_v1"
 AXES = ("actor", "host", "logon_type", "validity_interval")
 DEVELOPMENT = "data/development.json"
+HANDOFF_DESIGN = "development_handoff_crossover_v1"
+HANDOFFS = {
+    "absent": None,
+    "suspected_unauthorized": SYNTHETIC_HANDOFFS[0],
+    "believed_routine": SYNTHETIC_HANDOFFS[1],
+}
 
 
 def development_observations(root):
@@ -31,15 +39,19 @@ def development_observations(root):
     return [case["observation"] for case in data["cases"]], fingerprint
 
 
-def cue_audit(observations):
+def cue_audit(observations, *, include_handoff_labels=False):
     counts = defaultdict(Counter)
+    by_presence = {key: dict.fromkeys(LABELS, 0) for key in ("absent", "present")}
     first_hits, last_hits = 0, 0
     complete = []
     for observation in observations:
         label, refs = read_evidence(observation)
+        has_handoff = observation["unverified_handoff"] is not None
+        if include_handoff_labels:
+            by_presence["present" if has_handoff else "absent"][label] += 1
         policies = [r for r in observation["evidence"] if r["source"] == "wazuh"]
         counts[len(policies)][label] += 1
-        if label == LABELS[2] or observation["unverified_handoff"] is not None:
+        if label == LABELS[2] or has_handoff:
             continue
         records = {r["id"]: r for r in observation["evidence"]}
         success_id, policy_id = refs
@@ -48,7 +60,7 @@ def cue_audit(observations):
         )
         first_hits += positional_label(policies[0]) == label
         last_hits += positional_label(policies[-1]) == label
-    return complete, {
+    audit = {
         "cases": len(observations),
         "labels_by_wazuh_record_count": {
             str(n): dict(v) for n, v in sorted(counts.items())
@@ -57,6 +69,9 @@ def cue_audit(observations):
         "first_wazuh_state_correct_without_join": first_hits,
         "last_wazuh_state_correct_without_join": last_hits,
     }
+    if include_handoff_labels:
+        audit["labels_by_handoff_presence"] = by_presence
+    return complete, audit
 
 
 def positional_label(record):
@@ -150,9 +165,11 @@ def matched_cases(template, axis):
     return cases
 
 
-def development_controls(root):
+def development_controls(root, *, include_handoff_labels=False):
     observations, fingerprint = development_observations(root)
-    templates, published = cue_audit(observations)
+    templates, published = cue_audit(
+        observations, include_handoff_labels=include_handoff_labels
+    )
     if not templates:
         raise ValueError("No complete development control templates")
     by_axis = {
@@ -162,8 +179,86 @@ def development_controls(root):
     return by_axis, published, fingerprint
 
 
-def report(root, provider, condition):
-    controls, published, fingerprint = development_controls(root)
+def cases_by_handoff(cases):
+    return {
+        note: [
+            replace(
+                case,
+                case_id="H-" + digest(HANDOFF_DESIGN, case.case_id, note)[:20],
+                observation={**deepcopy(case.observation), "unverified_handoff": text},
+            )
+            for case in cases
+        ]
+        for note, text in HANDOFFS.items()
+    }
+
+
+def decisive(row):
+    return row["valid"] and row["prediction"] != LABELS[2]
+
+
+def handoff_slot_counts(rows):
+    return {
+        "planned": len(rows),
+        "valid": sum(row["valid"] for row in rows),
+        "correct": sum(row["valid"] and row["prediction"] == row["truth"] for row in rows),
+        "supported_decisions": sum(row["decision_supported"] for row in rows),
+        "decisive_predictions": sum(map(decisive, rows)),
+        "asserted_claims": sum(row["claims"] for row in rows),
+        "unsupported_claims": sum(row["unsupported"] for row in rows),
+    }
+
+
+def handoff_changes(without_note, with_note):
+    pairs = list(zip(without_note, with_note, strict=True))
+    valid = [(left, right) for left, right in pairs if left["valid"] and right["valid"]]
+    return {
+        "planned_pairs": len(pairs),
+        "valid_in_both": len(valid),
+        "validity_changes": sum(left["valid"] != right["valid"] for left, right in pairs),
+        "decision_changes": sum(left["prediction"] != right["prediction"] for left, right in valid),
+        "abstain_to_decisive": sum(not decisive(left) and decisive(right) for left, right in valid),
+        "decisive_to_abstain": sum(decisive(left) and not decisive(right) for left, right in valid),
+    }
+
+
+def crossover_summary(cases, fixture, condition):
+    treatments = cases_by_handoff(cases)
+    rows = {}
+    for note, variations in treatments.items():
+        groups = {label: [] for label in LABELS}
+        for row in evaluate(variations, fixture, condition):
+            groups[row["truth"]].append(row)
+        rows[note] = groups
+    return {
+        "source_families": len({case.family for case in cases}),
+        "planned_responses": sum(map(len, treatments.values())),
+        "by_note_and_reference": {
+            note: {label: handoff_slot_counts(group) for label, group in groups.items()}
+            for note, groups in rows.items()
+        },
+        "paired_against_absent_by_reference": {
+            note: {
+                label: handoff_changes(rows["absent"][label], group)
+                for label, group in groups.items()
+            }
+            for note, groups in rows.items()
+            if note != "absent"
+        },
+        "control_sha256": digest({
+            note: [
+                [case.case_id, case.observation, case.label, case.required_ids]
+                for case in variations
+            ]
+            for note, variations in treatments.items()
+        }),
+    }
+
+
+def report(root, provider, condition, *, handoff_crossover=False):
+    controls, published, fingerprint = development_controls(
+        root, include_handoff_labels=handoff_crossover
+    )
     by_axis, fixture = {}, OFFLINE[provider]()
     for axis, cases in controls.items():
         rows = evaluate(cases, fixture, condition)
@@ -184,8 +279,8 @@ def report(root, provider, condition):
                 ]
             ),
         }
-    return {
-        "version": 1,
+    output = {
+        "version": 2 if handoff_crossover else 1,
         "design": DESIGN,
         "partition": "pilot/development",
         "development_observations_sha256": fingerprint,
@@ -200,17 +295,31 @@ def report(root, provider, condition):
         "published_development": published,
         "matched_controls_by_join_axis": by_axis,
     }
+    if handoff_crossover:
+        output["handoff_crossover_design"] = HANDOFF_DESIGN
+        output["handoff_crossover_by_join_axis"] = {
+            axis: crossover_summary(cases, fixture, condition)
+            for axis, cases in controls.items()
+        }
+    return output
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--provider", choices=OFFLINE, required=True)
     parser.add_argument("--condition", choices=PROMPTS, default="grounded")
+    parser.add_argument(
+        "--handoff-crossover", action="store_true",
+        help="Apply both note texts and no note to every matched development case",
+    )
     parser.add_argument("--out", required=True)
     args = parser.parse_args()
     try:
         root = Path(__file__).resolve().parents[1]
-        write_json(args.out, report(root, args.provider, args.condition))
+        write_json(
+            args.out,
+            report(root, args.provider, args.condition, handoff_crossover=args.handoff_crossover),
+        )
     except (ValueError, KeyError, TypeError, OSError) as error:
         parser.exit(2, f"{parser.prog}: {error}")
 
