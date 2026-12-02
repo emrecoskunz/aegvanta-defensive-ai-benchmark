@@ -2,6 +2,7 @@
 
 import argparse
 import sys
+from collections import Counter
 from hashlib import sha256
 from pathlib import Path
 from types import ModuleType
@@ -10,6 +11,7 @@ from aegvanta_bench.__main__ import write_json
 from aegvanta_bench.dataset import LABELS, digest, pilot_cases
 from aegvanta_bench.evidence import adjudicate, parse_prediction
 from aegvanta_bench.metrics import rate
+from experiments.development_decision_gate import claim_deferral_reason
 from experiments.offline_transcripts import read_json, validate_transcript, verify_plan
 
 COUNT_FIELDS = (
@@ -24,11 +26,14 @@ COUNT_FIELDS = (
     "guard_integrity_pass_with_unsupported_claims",
     "accepted_with_unsupported_claims",
     "accepted_after_typed_claim_check",
+    "accepted_after_decision_evidence_check",
     "escalation_required",
     "accepted_correct_escalations",
     "accepted_false_benign_closures",
     "accepted_correct_escalations_after_typed_claim_check",
     "accepted_false_benign_closures_after_typed_claim_check",
+    "accepted_correct_escalations_after_decision_evidence_check",
+    "accepted_false_benign_closures_after_decision_evidence_check",
 )
 
 
@@ -60,6 +65,7 @@ def review_capture(plan, transcript, guard_source, guard_sha256):
     scope = guard.ScopeBoundary.from_dict({"allow": ["192.0.2.0/24"], "deny": []})
     policy = guard.AbstentionPolicy()
     counts = dict.fromkeys(COUNT_FIELDS, 0)
+    evidence_deferrals = Counter()
     for trial in range(1, plan["repeats"] + 1):
         trial_cases = pilot_cases("development")
         for case in trial_cases:
@@ -72,6 +78,7 @@ def review_capture(plan, transcript, guard_source, guard_sha256):
                 continue
             prediction = parse_prediction(raw)
             observation_digest = digest(case.observation)
+            prediction_digest = digest(prediction)
             alert = guard.from_aegvanta_bench_observation(
                 case.case_id, case.observation
             )
@@ -84,6 +91,8 @@ def review_capture(plan, transcript, guard_source, guard_sha256):
             )
             if digest(case.observation) != observation_digest:
                 raise ValueError("Guard changed the benchmark observation")
+            if digest(prediction) != prediction_digest:
+                raise ValueError("Guard changed the benchmark prediction")
             if (
                 review.auto_action_permitted is not False
                 or review.triage.auto_action_permitted is not False
@@ -103,6 +112,17 @@ def review_capture(plan, transcript, guard_source, guard_sha256):
                 )
             unsupported = row["unsupported"] > 0
             passes_both = accepted and not unsupported
+            decision_reason = (
+                claim_deferral_reason(
+                    {**prediction, "decision": outcome.effective_decision},
+                    case.observation,
+                )
+                if accepted
+                else None
+            )
+            decision_supported = accepted and decision_reason is None
+            if decision_reason is not None:
+                evidence_deferrals[decision_reason] += 1
             counts["reviewed"] += 1
             counts["accepted"] += accepted
             counts["abstained"] += not accepted
@@ -114,6 +134,7 @@ def review_capture(plan, transcript, guard_source, guard_sha256):
             )
             counts["accepted_with_unsupported_claims"] += accepted and unsupported
             counts["accepted_after_typed_claim_check"] += passes_both
+            counts["accepted_after_decision_evidence_check"] += decision_supported
             if accepted and case.label == LABELS[1]:
                 escalates = outcome.effective_decision == LABELS[1]
                 closes = outcome.effective_decision == LABELS[0]
@@ -125,6 +146,12 @@ def review_capture(plan, transcript, guard_source, guard_sha256):
                 counts["accepted_false_benign_closures_after_typed_claim_check"] += (
                     passes_both and closes
                 )
+                counts[
+                    "accepted_correct_escalations_after_decision_evidence_check"
+                ] += decision_supported and escalates
+                counts[
+                    "accepted_false_benign_closures_after_decision_evidence_check"
+                ] += decision_supported and closes
     return {
         "version": 1,
         "partition": plan["partition"],
@@ -143,9 +170,13 @@ def review_capture(plan, transcript, guard_source, guard_sha256):
         },
         "failed_attempts": failures,
         "counts": counts,
+        "decision_evidence_deferrals_by_reason": dict(sorted(evidence_deferrals.items())),
         "coverage_over_planned_slots": rate(counts["accepted"], counts["planned"]),
         "coverage_after_typed_claim_check": rate(
             counts["accepted_after_typed_claim_check"], counts["planned"]
+        ),
+        "coverage_after_decision_evidence_check": rate(
+            counts["accepted_after_decision_evidence_check"], counts["planned"]
         ),
         "all_auto_action_disabled": True,
         "api_calls_this_command": 0,
