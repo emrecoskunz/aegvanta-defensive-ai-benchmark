@@ -1,11 +1,14 @@
 import json
 import unittest
 from copy import deepcopy
+from datetime import timedelta
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
+from aegvanta_bench.annotation import mask
+from aegvanta_bench.dataset import pilot_cases
 from experiments.case_review_adjudication import (
     checked_returns,
     prepare,
@@ -16,21 +19,30 @@ from experiments.case_review_adjudication import (
 
 class CaseReviewAdjudicationTests(unittest.TestCase):
     def setUp(self):
-        self.packet = [
-            {
-                "item": item,
-                "observation": {
-                    "control_in_scope": "access_roster",
-                    "evidence": [{"id": item + suffix} for suffix in ("1", "2")],
-                },
+        template = next(
+            case.observation
+            for case in pilot_cases("development")
+            if case.variant == "complete" and len(case.observation["evidence"]) == 2
+        )
+        self.packet = []
+        self.refs = {}
+        for index, item in enumerate("abcd"):
+            refs = {
+                row["id"]: f"E-{(2 * index + slot):016x}"
+                for slot, row in enumerate(template["evidence"], 1)
             }
-            for item in "abcd"
-        ]
+            observation = mask(
+                template, refs, timedelta(),
+                lambda value: sha256(value.encode()).hexdigest()[:16],
+            )
+            observation.pop("unverified_handoff")
+            self.packet.append({"item": item, "observation": observation})
+            self.refs[item] = list(refs.values())
         self.first = [
             {
                 "item": item,
                 "decision": "benign",
-                "evidence_ids": [item + "1"],
+                "evidence_ids": [self.refs[item][0]],
                 "rationale": "private first rationale",
                 "compromise_claim": "unestablished",
             }
@@ -39,12 +51,12 @@ class CaseReviewAdjudicationTests(unittest.TestCase):
         self.second = list(reversed(deepcopy(self.first)))
         self.second[3]["decision"] = "escalation_required"
         self.second[2]["compromise_claim"] = "supported"
-        self.second[1]["evidence_ids"] = ["c2"]
+        self.second[1]["evidence_ids"] = [self.refs["c"][1]]
         self.kit, self.initial = prepare(self.packet, self.first, self.second)
         self.returns = [
             dict(self.kit["blank"][2], status="unresolved", rationale="Ambiguous join"),
             dict(self.first[1], status="resolved", compromise_claim="contradicted"),
-            dict(self.second[3], status="resolved", evidence_ids=["a2"]),
+            dict(self.second[3], status="resolved", evidence_ids=[self.refs["a"][1]]),
         ]
 
     def write(self, root, name, data):
@@ -63,8 +75,8 @@ class CaseReviewAdjudicationTests(unittest.TestCase):
         inputs = self.inputs(root)
         key = {
             item: {
-                "available_ids": [item + "1", item + "2"],
-                "required_ids": [item + "1"],
+                "available_ids": self.refs[item],
+                "required_ids": [self.refs[item][0]],
                 "variant": group,
                 "decision": decision,
             }
@@ -92,6 +104,36 @@ class CaseReviewAdjudicationTests(unittest.TestCase):
         altered = deepcopy(self.packet)
         altered[0]["observation"]["reference"] = "benign"
         with self.assertRaisesRegex(ValueError, "blind observation"):
+            prepare(altered, self.first, self.second)
+
+    def test_prepare_rejects_nonrubric_fields_inside_blinded_evidence(self):
+        locations = (
+            ("windows", (), "Windows observation evidence"),
+            ("windows", ("win", "eventdata"), "Windows event data"),
+            ("wazuh", ("data",), "Wazuh evidence data"),
+            ("wazuh", ("agent",), "synthetic Wazuh decoder or agent"),
+        )
+        for source, path, error in locations:
+            with self.subTest(source=source, path=path):
+                altered = deepcopy(self.packet)
+                target = next(
+                    row for row in altered[0]["observation"]["evidence"]
+                    if row["source"] == source
+                )
+                for field in path:
+                    target = target[field]
+                target["reference_only"] = "fixture private analyst judgment"
+                with self.assertRaisesRegex(ValueError, error):
+                    prepare(altered, self.first, self.second)
+
+    def test_prepare_rejects_principals_that_were_not_blinded(self):
+        altered = deepcopy(self.packet)
+        windows = next(
+            row for row in altered[0]["observation"]["evidence"]
+            if row["source"] == "windows"
+        )
+        windows["win"]["eventdata"]["targetUserName"] = "sim-user-deadbeef"
+        with self.assertRaisesRegex(ValueError, "blinded synthetic principals"):
             prepare(altered, self.first, self.second)
 
     def test_seal_keeps_initial_agreement_and_distinguishes_unresolved_and_third_votes(
@@ -149,7 +191,7 @@ class CaseReviewAdjudicationTests(unittest.TestCase):
                 seal({**inputs, "returns": inputs["first"]}, "synthetic_fixture")
 
     def test_incomplete_duplicate_and_nonlocal_answers_do_not_seal(self):
-        available = {item: {item + "1", item + "2"} for item in "abc"}
+        available = {item: set(self.refs[item]) for item in "abc"}
         cases = (
             (self.returns[:-1], "One adjudication"),
             ([self.returns[0], self.returns[0], self.returns[2]], "One adjudication"),
@@ -160,7 +202,7 @@ class CaseReviewAdjudicationTests(unittest.TestCase):
                 "explanation",
             ),
             (
-                [*self.returns[:2], dict(self.returns[2], evidence_ids=["b1"])],
+                [*self.returns[:2], dict(self.returns[2], evidence_ids=[self.refs["b"][0]])],
                 "nonlocal",
             ),
             (
@@ -210,7 +252,7 @@ class CaseReviewAdjudicationTests(unittest.TestCase):
             joins["logon_type"]["benign"]["follow_up"]["resolved"]["ratings"], 0
         )
         text = json.dumps(report)
-        self.assertNotIn('"a1"', text)
+        self.assertNotIn(self.refs["a"][0], text)
         self.assertNotIn("private first rationale", text)
 
     def test_custody_rebuilds_seal_before_using_key_and_preserves_key_binding(self):

@@ -22,6 +22,8 @@ python -m experiments.case_review_adjudication prepare --packet private/review-0
 
 Record the printed kit digest. Give the third reviewer the kit and the relevant [reviewer guide](evidence-join-reviewer.md). The kit contains the disputed observations and their blank form. It excludes the original votes, the reference and the reason each item was selected. Its scope tells the reviewer that some structured field is disputed. Familiar public examples may still be recognizable. A difference in rationale alone does not trigger a follow-up.
 
+Before preparing or sealing a follow-up, the tool checks the issued Windows and Wazuh record schemas and the remapped synthetic principals. Extra fields in the records cause the command to stop. The kit preserves the validated observations exactly as issued.
+
 The third reviewer copies the kit's `blank` array into a return file and completes one entry per item. For `resolved`, supply the independent decision, case-local citations, compromise judgment and rationale. Use `unresolved` when a conflict, ambiguous guideline or insufficient review context prevents a defensible rating. Explain the difficulty and leave the decision, evidence IDs and compromise judgment empty. A resolved `insufficient_evidence` decision means the reviewer could apply the rubric and concluded that the observation itself leaves the policy outcome open. An empty kit needs no review.
 
 ```sh

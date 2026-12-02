@@ -12,9 +12,10 @@ from aegvanta_bench.annotation import (
     score,
     validate_ratings,
 )
-from aegvanta_bench.dataset import LABELS, VARIANTS, digest
+from aegvanta_bench.dataset import CONTROL_FIELDS, LABELS, VARIANTS, digest
 from experiments.case_review_receipt import read_locked_json, validate_key
 from experiments.evidence_join_controls import AXES
+from experiments.frozen_observations import evidence_for_review
 from experiments.offline_transcripts import object_with_fields
 
 FIELDS = ("decision", "evidence_ids", "compromise_claim")
@@ -38,9 +39,15 @@ def prepare(packet, first, second):
     agreement = compare(packet, first, second)
     for row in packet:
         object_with_fields(row, {"item", "observation"}, "blind packet item")
+        observation = row["observation"]
         object_with_fields(
-            row["observation"], {"control_in_scope", "evidence"}, "blind observation"
+            observation, {"control_in_scope", "evidence"}, "blind observation"
         )
+        control = observation["control_in_scope"]
+        if not isinstance(control, str) or control not in CONTROL_FIELDS:
+            raise ValueError("Unrecognized control in blind observation")
+        for event in observation["evidence"]:
+            evidence_for_review(event, exact=True, blinded=True)
     disputed = {row["item"] for row in agreement["disagreements"]}
     items = [row for row in packet if row["item"] in disputed]
     return {
