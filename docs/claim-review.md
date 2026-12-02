@@ -10,9 +10,18 @@ Record the analysis question and preselect the trial index before viewing outcom
 python -m experiments.claim_review issue --plan runs/replay-plan.json --transcript runs/replay-transcript.json --trial 1 --private-directory private/claims-01
 ```
 
-Record the SHA-256 of the exact bytes of `packet.json` and `custodian.json` when you issue them. Distribute just the packet, blank template and this guide privately. The packet has remapped case, event and actor identifiers, shifted timestamps and shuffled items. It excludes the model identity, decision, confidence, unverified handoff and automated judgments. Keep the custody file, captures and original identities of reviewers private. Reviewers work independently on separate copies of the same packet and must avoid looking up the generator, reference decisions or each other's ratings. Public pilot observations permit retrospective linkage. Record any prior exposure privately.
+Record the SHA-256 of the exact bytes of `packet.json` and `custodian.json` when you issue them. Distribute the packet, blank template, review guide and applicable licenses privately. The packet has remapped case, event and actor identifiers, shifted timestamps and shuffled items. It excludes the model identity, decision, confidence, unverified handoff and automated judgments. Keep the custody file, captures and original identities of reviewers private. Reviewers work independently on separate copies of the same packet and must avoid looking up the generator, reference decisions or each other's ratings. Public pilot observations permit retrospective linkage. Record any prior exposure privately.
 
 For development and frozen study issuance, use the completed directory after the [bundle publication step](annotation.md). The frozen study command prepares the issuance receipt before its reviewer directory becomes available.
+
+The authored development controls ZIP includes an offline `review.html` form. To prepare the form for another issued semantic packet, use its separately recorded packet digest from the source checkout.
+
+```sh
+python -m experiments.pilot_review_form --packet private/claims-01/packet.json \
+  --packet-sha256 RECORDED_PACKET_SHA256 --private-directory private/claim-form-01
+```
+
+Open `review.html` in a browser. The form marks the cited records, shows uncited records as context and lists any absent citation aliases. Enter a judgment and rationale for each claim. Save a draft privately if you need to resume. Download the completed `ratings.json` for private return. Claims and citations are fixed by the issued packet. The blank JSON template remains available for manual review.
 
 ## Reviewer
 

@@ -1,4 +1,5 @@
 import json
+import re
 import unittest
 from hashlib import sha256
 from pathlib import Path
@@ -19,6 +20,7 @@ from experiments.frozen_claim_review import (
 )
 from experiments.frozen_study import load_observations, make_plan
 from experiments.offline_transcripts import normalize_capture_records
+from experiments.pilot_review_form import render
 from experiments.review_intervals import family_cluster_agreement
 from experiments.study_manifest import build_manifest
 from test_frozen_study import fixture_artifacts, saved_capture
@@ -57,6 +59,35 @@ def review_fixture(profile):
 
 
 class FrozenClaimReviewTests(unittest.TestCase):
+    def test_form_projects_frozen_claims_and_preserves_absent_citation_alias(self):
+        fixture = review_fixture("openai")
+        with TemporaryDirectory() as temp:
+            issue_review(*fixture, Path(temp) / "review")
+            path = Path(temp) / "review" / "reviewer" / "packet.json"
+            packet = json.loads(path.read_bytes())
+        claim = packet["items"][0]
+        missing = "E-" + "d" * 24
+        claim["citations"] = [missing]
+        form = render(packet, sha256(canonical(packet)).hexdigest())
+        payload = json.loads(
+            re.search(
+                rb'<script id="review-data" type="application/json">(.*?)</script>',
+                form,
+                re.DOTALL,
+            ).group(1)
+        )
+        self.assertEqual(payload["items"][0]["citations"], [missing])
+        event_ids = {
+            event["id"]
+            for event in payload["observations"][claim["observation"]]["evidence"]
+        }
+        self.assertNotIn(missing, event_ids)
+        event = packet["observations"][claim["observation"]]["evidence"][0]
+        nested = event["data"] if event["source"] == "wazuh" else event["win"]["eventdata"]
+        nested["reviewer_hidden_note"] = "private fixture field"
+        with self.assertRaisesRegex(ValueError, "Invalid .* fields"):
+            render(packet, "1" * 64)
+
     def test_study_review_is_withheld_after_final_receipt_write_failure(self):
         fixture = review_fixture("openai")
 

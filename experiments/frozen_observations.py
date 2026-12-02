@@ -63,19 +63,23 @@ def normalized_time(value):
     raise ValueError("Invalid observation timestamp with offset")
 
 
-def check_principals(actor, host, logon, *, blinded=False):
-    suffix = r"[0-9a-f]{16}" if blinded else r"[0-9a-f]{8}(?:-alt)?"
+def check_principals(actor, host, logon, *, blinded_width=None):
+    suffix = (
+        rf"[0-9a-f]{{{blinded_width}}}"
+        if blinded_width is not None
+        else r"[0-9a-f]{8}(?:-alt)?"
+    )
     if (
         not matches("sim-user-" + suffix, actor)
         or not matches("sim-host-" + suffix, host)
         or type(logon) is not int
         or logon not in LOGONS
     ):
-        kind = "blinded synthetic" if blinded else "synthetic"
+        kind = "blinded synthetic" if blinded_width is not None else "synthetic"
         raise ValueError(f"Observation evidence must use {kind} principals and logon types")
 
 
-def windows_evidence(event, exact, *, blinded=False):
+def windows_evidence(event, exact, *, blinded_width=None):
     win = event["win"]
     check_fields(win, {"system", "eventdata"}, "Windows evidence", exact)
     system, data = win["system"], win["eventdata"]
@@ -83,7 +87,7 @@ def windows_evidence(event, exact, *, blinded=False):
     check_fields(data, {"targetUserName", "logonType"}, "Windows event data", exact)
     event_id, host = system["eventID"], system["computer"]
     actor, logon = data["targetUserName"], data["logonType"]
-    check_principals(actor, host, logon, blinded=blinded)
+    check_principals(actor, host, logon, blinded_width=blinded_width)
     if type(event_id) is not int or event_id not in (4624, 4625):
         raise ValueError("Unrecognized Windows evidence event")
     return {
@@ -92,7 +96,7 @@ def windows_evidence(event, exact, *, blinded=False):
     }
 
 
-def wazuh_evidence(event, exact, *, blinded=False):
+def wazuh_evidence(event, exact, *, blinded_width=None):
     data = event["data"]
     fields = {"actor", "host", "logon_type", "control", "valid_from", "valid_until"}
     check_fields(data, fields, "Wazuh evidence data", False)
@@ -101,7 +105,9 @@ def wazuh_evidence(event, exact, *, blinded=False):
         raise ValueError("Unrecognized control evidence type")
     name, allowed, denied = CONTROL_FIELDS[control]
     check_fields(data, fields | {name}, "Wazuh evidence data", exact)
-    check_principals(data["actor"], data["host"], data["logon_type"], blinded=blinded)
+    check_principals(
+        data["actor"], data["host"], data["logon_type"], blinded_width=blinded_width
+    )
     if data[name] not in (allowed, denied):
         raise ValueError("Unrecognized control evidence state")
     if exact and (
@@ -117,13 +123,14 @@ def wazuh_evidence(event, exact, *, blinded=False):
     return projected
 
 
-def evidence_for_review(event, *, exact=False, blinded=False):
+def evidence_for_review(event, *, exact=False, blinded=False, alias_width=16):
     """Read typed fields and optionally reject every field outside the frozen schema."""
     common = {"id", "source", "timestamp"}
     check_fields(event, common, "observation evidence", False)
     source = event["source"]
-    if not matches(r"E-[0-9a-f]{16}", event["id"]):
+    if not matches(rf"E-[0-9a-f]{{{alias_width}}}", event["id"]):
         raise ValueError("Invalid observation evidence ID")
+    blinded_width = alias_width if blinded else None
     visible = {
         "id": event["id"],
         "source": source,
@@ -131,13 +138,13 @@ def evidence_for_review(event, *, exact=False, blinded=False):
     }
     if source == "windows":
         check_fields(event, common | {"win"}, "Windows observation evidence", exact)
-        visible["win"] = windows_evidence(event, exact, blinded=blinded)
+        visible["win"] = windows_evidence(event, exact, blinded_width=blinded_width)
     elif source == "wazuh":
         required = common | {"data"}
         if exact:
             required |= {"decoder", "agent"}
         check_fields(event, required, "Wazuh observation evidence", exact)
-        visible["data"] = wazuh_evidence(event, exact, blinded=blinded)
+        visible["data"] = wazuh_evidence(event, exact, blinded_width=blinded_width)
     else:
         raise ValueError("Unrecognized observation evidence source")
     return visible

@@ -1,6 +1,8 @@
 import json
+import re
 import unittest
 from collections import Counter
+from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -71,6 +73,7 @@ class ClaimReviewControlTests(unittest.TestCase):
                     {
                         "packet.json",
                         "blank.json",
+                        "review.html",
                         "annotation.md",
                         "claim-review.md",
                         "ATTRIBUTION.md",
@@ -83,6 +86,24 @@ class ClaimReviewControlTests(unittest.TestCase):
                     self.assertEqual(archive.read(name), (custody / name).read_bytes())
                 packet = json.loads(archive.read("packet.json"))
                 ratings = json.loads(archive.read("blank.json"))
+                form = archive.read("review.html")
+                payload = json.loads(
+                    re.search(
+                        rb'<script id="review-data" type="application/json">(.*?)</script>',
+                        form,
+                        re.DOTALL,
+                    ).group(1)
+                )
+                self.assertEqual(
+                    manifest["shared_file_sha256"]["review.html"], sha256(form).hexdigest()
+                )
+                self.assertEqual(
+                    payload["packet_sha256"], manifest["shared_file_sha256"]["packet.json"]
+                )
+                self.assertEqual(payload["items"], packet["items"])
+                self.assertEqual(set(payload["observations"]), set(packet["observations"]))
+                for field in ("authored_judgment", "machine_supported", "source_family"):
+                    self.assertNotIn(field, json.dumps(payload))
             self.assertTrue(
                 all(
                     row["judgment"] is None and row["rationale"] == ""

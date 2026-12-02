@@ -11,6 +11,7 @@ from aegvanta_bench.annotation import staged_review_directory
 from aegvanta_bench.dataset import LABELS, digest, pilot_cases
 from aegvanta_bench.providers import claim
 from experiments.claim_review import issue
+from experiments.pilot_review_form import render
 from experiments.offline_transcripts import make_plan
 
 DESIGN = "typed_claim_controls_v1"
@@ -137,9 +138,11 @@ def _write_control_review(root):
     repo = Path(__file__).resolve().parents[1]
     docs = repo / "docs"
     data = repo / "data"
+    packet_bytes = (custody / "packet.json").read_bytes()
     shareable = {
-        "packet.json": (custody / "packet.json").read_bytes(),
+        "packet.json": packet_bytes,
         "blank.json": (custody / "blank.json").read_bytes(),
+        "review.html": render(json.loads(packet_bytes), sha256(packet_bytes).hexdigest()),
         "claim-review.md": (docs / "claim-review.md").read_bytes(),
         "annotation.md": (docs / "annotation.md").read_bytes(),
         "LICENSE.txt": (data / "LICENSE.txt").read_bytes(),
