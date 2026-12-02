@@ -1,6 +1,6 @@
 # Custody receipt for blinded development reviews
 
-Follow the [annotation guide](annotation.md) when issuing the packet and receiving the two ratings. Record the packet and reference file SHA-256 digests at issuance. Keep the reference digest in the private custody record. Record a digest for each return at intake before either reviewer sees the other reviewer's ratings or the reference. Use distinct files even when the reviewers' answers agree.
+Follow the [annotation guide](annotation.md#paired-agreement-and-adjudication) when issuing the packet and receiving the two ratings. Record the packet and reference file SHA-256 digests at issuance. Keep the reference digest in the private custody record. Take the exact return digests from the two intake receipts created before either reviewer sees the other reviewer's ratings or the reference. Use distinct files even when the reviewers' answers agree.
 
 After both returns are locked, the custodian runs this command from the source checkout with the four recorded digests.
 

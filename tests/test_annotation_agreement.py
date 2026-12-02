@@ -105,6 +105,104 @@ class AnnotationAgreementTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Duplicate field"):
                 compare_files(packet, first, second, digest, "synthetic_fixture")
 
+    def annotation_cli(self, *args):
+        return subprocess.run(
+            [sys.executable, "-m", "aegvanta_bench.annotation", *map(str, args)],
+            cwd=Path(__file__).resolve().parents[1],
+            capture_output=True,
+        )
+
+    def test_intake_receipts_bind_the_two_returns_in_blinded_comparison(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            paths, digests = self.write_locked_review(root)
+            # The intake and the blinded comparison never need the key.
+            paths["key"].unlink()
+            source_args = (
+                "--packet-sha256", digests["packet"], "--source", "synthetic_fixture"
+            )
+            intake_digests = {}
+            for name in ("first", "second"):
+                receipt_path = root / f"{name}-intake.json"
+                result = self.annotation_cli(
+                    "intake", paths["packet"], paths[name], *source_args, "--out", receipt_path
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                raw = receipt_path.read_bytes()
+                self.assertNotIn(b"fixture rationale", raw)
+                receipt = json.loads(raw)
+                self.assertEqual(
+                    receipt,
+                    {
+                        "version": 1,
+                        "purpose": "blinded_case_rating_intake",
+                        "packet_sha256": digests["packet"],
+                        "ratings_sha256": digests[name],
+                        "ratings_source": "synthetic_fixture",
+                        "rated_items": 3,
+                        "human_independence_verified": False,
+                    },
+                )
+                intake_digests[name] = receipt["ratings_sha256"]
+
+            base = (
+                "compare", paths["packet"], paths["first"], paths["second"], *source_args
+            )
+            take = ("--first-sha256", intake_digests["first"])
+            both = (*take, "--second-sha256", intake_digests["second"])
+            paired = self.annotation_cli(*base, *both)
+            self.assertEqual(paired.returncode, 0, paired.stderr)
+            checked = json.loads(paired.stdout)
+            self.assertTrue(checked.pop("rating_intake_digests_verified"))
+            self.assertEqual(json.loads(self.annotation_cli(*base).stdout), checked)
+            incomplete = self.annotation_cli(*base, *take)
+            self.assertNotEqual(incomplete.returncode, 0)
+            self.assertIn(b"both recorded rating digests", incomplete.stderr)
+
+            # Editing bytes after intake invalidates the record even if the ratings are identical.
+            paths["second"].write_bytes(paths["second"].read_bytes() + b"\n")
+            changed = self.annotation_cli(*base, *both)
+            self.assertNotEqual(changed.returncode, 0)
+            self.assertIn(b"Second rating digest differs from intake", changed.stderr)
+            self.assertEqual(changed.stdout, b"")
+
+    def test_intake_rejects_invalid_rating_and_preserves_its_inputs(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            paths, digests = self.write_locked_review(root)
+            args = (
+                "intake", paths["packet"], paths["first"], "--packet-sha256", digests["packet"],
+                "--source", "synthetic_fixture", "--out",
+            )
+            original = paths["first"].read_bytes()
+            alias = self.annotation_cli(*args, paths["first"])
+            self.assertNotEqual(alias.returncode, 0)
+            self.assertIn(b"output must be separate", alias.stderr)
+            self.assertEqual(paths["first"].read_bytes(), original)
+            paths["packet"].write_bytes(paths["packet"].read_bytes() + b"\n")
+            target = root / "invalid-receipt.json"
+            wrong_packet = self.annotation_cli(*args, target)
+            self.assertNotEqual(wrong_packet.returncode, 0)
+            self.assertIn(b"Packet digest differs", wrong_packet.stderr)
+            self.assertFalse(target.exists())
+            paths["packet"].write_bytes(paths["packet"].read_bytes()[:-1])
+            for edited, expected in (
+                (json.dumps(self.first[:-1]).encode(), b"Exactly one response"),
+                (
+                    json.dumps(
+                        [dict(self.first[0], evidence_ids=["b1"]), *self.first[1:]]
+                    ).encode(),
+                    b"nonlocal citation",
+                ),
+                (original.replace(b'"item":', b'"item":"duplicate","item":', 1), b"Duplicate field"),
+            ):
+                with self.subTest(expected=expected):
+                    paths["first"].write_bytes(edited)
+                    result = self.annotation_cli(*args, target)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(expected, result.stderr)
+                    self.assertFalse(target.exists())
+
     def test_issued_packet_can_be_compared_without_answer_key(self):
         with TemporaryDirectory() as temp:
             root = Path(temp) / "review"

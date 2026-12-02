@@ -251,43 +251,98 @@ def load_review_json(content):
     return json.loads(content, object_pairs_hook=unique_fields)
 
 
-def compare_files(packet_file, first_file, second_file, expected_digest, source):
+def read_issued_packet(packet_file, expected_digest):
+    raw = Path(packet_file).read_bytes()
+    if hashlib.sha256(raw).hexdigest() != expected_digest:
+        raise ValueError("Packet digest differs from the recorded digest")
+    return load_review_json(raw)
+
+
+def intake(packet_file, rating_file, packet_sha256, source):
+    """Check one complete case rating against the issued observations."""
     if source not in REVIEW_SOURCES:
         raise ValueError("Unknown review source")
-    contents = [
-        Path(file).read_bytes() for file in (packet_file, first_file, second_file)
-    ]
-    digests = [hashlib.sha256(content).hexdigest() for content in contents]
-    if digests[0] != expected_digest:
-        raise ValueError("Packet digest differs from the recorded digest")
-    if Path(first_file).samefile(second_file):
-        raise ValueError("Supply two separate rating files")
+    packet = read_issued_packet(packet_file, packet_sha256)
+    raw = Path(rating_file).read_bytes()
+    ratings = validate_ratings(packet_citations(packet), load_review_json(raw))
     return {
-        "schema_version": 1,
-        "review_source": source,
+        "version": 1,
+        "purpose": "blinded_case_rating_intake",
+        "packet_sha256": packet_sha256,
+        "ratings_sha256": hashlib.sha256(raw).hexdigest(),
+        "ratings_source": source,
+        "rated_items": len(ratings),
         "human_independence_verified": False,
-        "sha256": dict(zip(("packet", "first_rating", "second_rating"), digests)),
-        **compare(*(load_review_json(content) for content in contents)),
     }
 
 
-if __name__ == "__main__":
+def compare_files(
+    packet_file,
+    first_file,
+    second_file,
+    expected_digest,
+    source,
+    *,
+    first_sha256=None,
+    second_sha256=None,
+):
+    if source not in REVIEW_SOURCES:
+        raise ValueError("Unknown review source")
+    if (first_sha256 is None) != (second_sha256 is None):
+        raise ValueError("Supply both recorded rating digests together")
+    packet = read_issued_packet(packet_file, expected_digest)
+    if Path(first_file).samefile(second_file):
+        raise ValueError("Supply two separate rating files")
+    contents = [Path(file).read_bytes() for file in (first_file, second_file)]
+    first_digest, second_digest = (
+        hashlib.sha256(content).hexdigest() for content in contents
+    )
+    if first_sha256 is not None:
+        if first_digest != first_sha256:
+            raise ValueError("First rating digest differs from intake")
+        if second_digest != second_sha256:
+            raise ValueError("Second rating digest differs from intake")
+    result = {
+        "schema_version": 1,
+        "review_source": source,
+        "human_independence_verified": False,
+        "sha256": {
+            "packet": expected_digest,
+            "first_rating": first_digest,
+            "second_rating": second_digest,
+        },
+        **compare(packet, *(load_review_json(content) for content in contents)),
+    }
+    if first_sha256 is not None:
+        result["rating_intake_digests_verified"] = True
+    return result
+
+
+def main():
     parser = argparse.ArgumentParser(description=__doc__)
     subs = parser.add_subparsers(dest="cmd", required=True)
     subs.add_parser("issue").add_argument("new_directory")
     scoring = subs.add_parser("score")
     scoring.add_argument("key")
     scoring.add_argument("ratings")
+    arrival = subs.add_parser("intake")
+    arrival.add_argument("packet", type=Path)
+    arrival.add_argument("ratings", type=Path)
+    arrival.add_argument("--out", type=Path, required=True)
     agreement = subs.add_parser("compare")
     agreement.add_argument("packet")
     agreement.add_argument("first_rating")
     agreement.add_argument("second_rating")
-    agreement.add_argument("--packet-sha256", required=True)
-    agreement.add_argument("--source", choices=REVIEW_SOURCES, required=True)
+    agreement.add_argument("--first-sha256")
+    agreement.add_argument("--second-sha256")
+    for command in (arrival, agreement):
+        command.add_argument("--packet-sha256", required=True)
+        command.add_argument("--source", choices=REVIEW_SOURCES, required=True)
     args = parser.parse_args()
     if args.cmd == "issue":
         issue(args.new_directory)
-    elif args.cmd == "score":
+        return
+    if args.cmd == "score":
         print(
             json.dumps(
                 score(
@@ -297,15 +352,34 @@ if __name__ == "__main__":
                 indent=2,
             )
         )
-    else:
-        try:
-            result = compare_files(
-                args.packet,
-                args.first_rating,
-                args.second_rating,
-                args.packet_sha256,
-                args.source,
+        return
+    try:
+        if args.cmd == "intake":
+            from .__main__ import write_json
+
+            if args.out.exists() and any(
+                args.out.samefile(path) for path in (args.packet, args.ratings)
+            ):
+                raise ValueError(
+                    "Intake output must be separate from the packet and ratings"
+                )
+            write_json(
+                args.out, intake(args.packet, args.ratings, args.packet_sha256, args.source)
             )
-        except (OSError, ValueError, KeyError, TypeError) as error:
-            parser.error(str(error))
-        print(json.dumps(result, indent=2))
+            return
+        result = compare_files(
+            args.packet,
+            args.first_rating,
+            args.second_rating,
+            args.packet_sha256,
+            args.source,
+            first_sha256=args.first_sha256,
+            second_sha256=args.second_sha256,
+        )
+    except (OSError, ValueError, KeyError, TypeError, RecursionError) as error:
+        parser.error(str(error))
+    print(json.dumps(result, indent=2))
+
+
+if __name__ == "__main__":
+    main()

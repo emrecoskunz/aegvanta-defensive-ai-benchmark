@@ -12,13 +12,24 @@ The commands that issue review bundles stage the reviewer and custody files toge
 
 ## Paired agreement and adjudication
 
-Before distributing the packet, record the SHA-256 of its exact bytes with the review record. Lock the two returned rating files before either reviewer sees the other reviewer's answers or the custodian reference. Use distinct files even when the reviewers' answers agree.
+Before distributing the packet, record the SHA-256 of its exact bytes. Validate each return separately when it arrives. Use distinct files even when the reviewers' answers agree. Complete intake before either reviewer sees the other reviewer's answers or the custodian reference.
 
-```text
-python -m aegvanta_bench.annotation compare private/review-01/packet.json private/review-01/reviewer-a.json private/review-01/reviewer-b.json --packet-sha256 RECORDED_SHA256 --source declared_human
+```sh
+python -m aegvanta_bench.annotation intake private/review-01/packet.json \
+  private/review-01/reviewer-a.json --packet-sha256 PACKET_SHA256 \
+  --source declared_human --out private/review-01/reviewer-a-intake.json
 ```
 
-Use `--source synthetic_fixture` for scripted dry runs. The tool accepts the distributed packet without the custodian key. It checks the packet digest and requires one complete rating per reviewer per item with case-local citations. The report records file digests, decision and compromise-claim cross-tabulations, raw agreement and unweighted Cohen's kappa, and exact citation-set agreement. Rows in a cross-tabulation represent the first reviewer. Kappa is null when both raters choose the same category for every item. Report raw counts and category marginals alongside kappa because the development sample is small and label prevalence affects kappa. Citation sets can differ even when both rationales are defensible.
+Repeat intake for reviewer B with their own return and receipt paths. Each receipt contains the packet and return digests, item count and declared source. Keep the receipts privately with the original files. Use the two recorded `ratings_sha256` values in the comparison.
+
+```sh
+python -m aegvanta_bench.annotation compare private/review-01/packet.json \
+  private/review-01/reviewer-a.json private/review-01/reviewer-b.json \
+  --packet-sha256 PACKET_SHA256 --first-sha256 FIRST_SHA256 --second-sha256 SECOND_SHA256 \
+  --source declared_human
+```
+
+Use `--source synthetic_fixture` for scripted dry runs. Intake and comparison use the distributed observations and require one complete rating per reviewer per item with case-local citations. The comparison checks both return digests when provided and sets `rating_intake_digests_verified`. Older comparisons without these flags remain supported. The report records decision and compromise-claim cross-tabulations, raw agreement, unweighted Cohen's kappa and exact citation-set agreement. Rows in a cross-tabulation represent the first reviewer. Kappa is null when both raters choose the same category for every item. Report raw counts and category marginals alongside kappa because the development sample is small and label prevalence affects kappa. Citation sets can differ even when both rationales are defensible.
 
 Use the listed item IDs and fields to open disagreements in the original files. Review both rationales privately and preserve the two original ratings and any adjudicated decision with its justification. The comparison output omits free-text rationales. Independently record who reviewed the materials and any prior exposure through the private review process. Declaring a human source does not authenticate reviewer identity or establish independence.
 
