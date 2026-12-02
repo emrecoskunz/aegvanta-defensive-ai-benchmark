@@ -11,3 +11,21 @@ python -m experiments.case_review_receipt private/review-01/packet.json private/
 The command verifies all four files and requires the reference items and available citations to match the issued packet. It outputs agreement between reviewers and reports whether each reviewer matched the reference decision, exact citation set and compromise judgment. Keep the resulting receipt and any subsequent adjudication in the private custody record.
 
 Use `--source synthetic_fixture` for a scripted rehearsal. Real reviewer identity, prior exposure and independence require a separate record. The receipt excludes free-text rationales and the reference answers.
+
+## Third blinded assessment
+
+The coordinator can issue a follow-up assessment for items where the original reviewers differ on the decision, exact citation set or compromise judgment. Select a reviewer without prior access to the original votes or the reference. Record any exposure with the coordinator before issuing the follow-up.
+
+```sh
+python -m experiments.case_review_adjudication prepare --packet private/review-01/packet.json PACKET_SHA256 --first private/review-01/reviewer-a.json FIRST_SHA256 --second private/review-01/reviewer-b.json SECOND_SHA256 --out private/review-01/adjudicator-kit.json
+```
+
+Record the printed kit digest. Give the third reviewer the kit and the relevant [reviewer guide](evidence-join-reviewer.md). The kit contains the disputed observations and their blank form. It excludes the original votes, the reference and the reason each item was selected. Its scope tells the reviewer that some structured field is disputed. Familiar public examples may still be recognizable. A difference in rationale alone does not trigger a follow-up.
+
+The third reviewer copies the kit's `blank` array into a return file and completes one entry per item. For `resolved`, supply the independent decision, case-local citations, compromise judgment and rationale. Use `unresolved` when a conflict, ambiguous guideline or insufficient review context prevents a defensible rating. Explain the difficulty and leave the decision, evidence IDs and compromise judgment empty. A resolved `insufficient_evidence` decision means the reviewer could apply the rubric and concluded that the observation itself leaves the policy outcome open. An empty kit needs no review.
+
+```sh
+python -m experiments.case_review_adjudication seal --packet private/review-01/packet.json PACKET_SHA256 --first private/review-01/reviewer-a.json FIRST_SHA256 --second private/review-01/reviewer-b.json SECOND_SHA256 --kit private/review-01/adjudicator-kit.json KIT_SHA256 --returns private/review-01/adjudicator-return.json RETURN_SHA256 --source declared_human --out private/review-01/adjudication-receipt.json
+```
+
+Lock the distinct return file when it arrives. An empty kit can be recorded with an empty return array. The tool recreates the disputed subset, checks every recorded file digest and validates the complete return. The receipt preserves initial agreement and counts resolved and unresolved items. It records whether a third decision on a disputed field matches the first rating, the second or neither. It also counts departures from an initial agreement on a different field. Keep the source observations and rationales in the private custody record. The receipt changes no answer key and authenticates no reviewer. Report judgments on this selected subset separately from agreement on the full packet.

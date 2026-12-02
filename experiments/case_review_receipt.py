@@ -12,6 +12,13 @@ from experiments.offline_transcripts import decode_json, read_json_bytes
 ARTIFACTS = ("packet", "key", "first", "second")
 
 
+def read_locked_json(path, expected, name):
+    raw = read_json_bytes(path)
+    if sha256(raw).hexdigest() != expected:
+        raise ValueError(f"{name.capitalize()} digest differs from the recorded digest")
+    return decode_json(raw)
+
+
 def citation_set(values):
     if not isinstance(values, list) or not values or not all(
         isinstance(value, str) and value for value in values
@@ -42,12 +49,10 @@ def review_receipt(paths, locked_digests, source):
         raise ValueError("Unknown review source")
     if Path(paths["first"]).samefile(paths["second"]):
         raise ValueError("Supply two separate rating files")
-    documents = {}
-    for name in ARTIFACTS:
-        raw = read_json_bytes(paths[name])
-        if sha256(raw).hexdigest() != locked_digests[name]:
-            raise ValueError(f"{name.capitalize()} digest differs from the recorded digest")
-        documents[name] = decode_json(raw)
+    documents = {
+        name: read_locked_json(paths[name], locked_digests[name], name)
+        for name in ARTIFACTS
+    }
     packet, key = documents["packet"], documents["key"]
     validate_key(packet, key)
     first, second = documents["first"], documents["second"]
