@@ -2,14 +2,15 @@ import json
 import subprocess
 import sys
 import unittest
+from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from aegvanta_bench.annotation import issue, score
 from aegvanta_bench.dataset import pilot_cases
-from aegvanta_bench.integrity import verify
 from aegvanta_bench.pilot_audit import audit, read_evidence
 from aegvanta_bench.run import report
+from ci.public_pilot_contract import verify_public_pilot
 
 
 class ReleaseTests(unittest.TestCase):
@@ -98,4 +99,42 @@ class ReleaseTests(unittest.TestCase):
 
     def test_integrity_manifest(self):
         root = Path(__file__).resolve().parents[1]
-        self.assertEqual(verify(root)["study_observations_in_release"], 0)
+        self.assertEqual(verify_public_pilot(root)["study_observations_in_release"], 0)
+
+    def test_integrity_rejects_answer_fields_and_duplicate_ids_after_rehash(self):
+        source = Path(__file__).resolve().parents[1]
+        manifest = json.loads((source / "integrity-manifest.json").read_bytes())
+        development = "data/development.json"
+        calibration = "data/calibration.json"
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name in manifest["sha256"]:
+                output = root / name
+                output.parent.mkdir(parents=True, exist_ok=True)
+                output.write_bytes((source / name).read_bytes())
+            for mutation, expected_error in (
+                ("case_answer", "Unexpected pilot case fields"),
+                ("observation_answer", "Unexpected pilot observation fields"),
+                ("duplicate_between_folds", "Duplicate pilot case ID"),
+            ):
+                with self.subTest(mutation=mutation):
+                    pilot = json.loads((source / calibration).read_bytes())
+                    first = pilot["cases"][0]
+                    if mutation == "case_answer":
+                        first["reference_label"] = "fixture-only"
+                    elif mutation == "observation_answer":
+                        first["observation"]["reference_label"] = "fixture-only"
+                    else:
+                        other = json.loads((source / development).read_bytes())
+                        first["case_id"] = other["cases"][0]["case_id"]
+                    edited = json.dumps(pilot).encode()
+                    (root / calibration).write_bytes(edited)
+                    checksums = {
+                        **manifest["sha256"], calibration: sha256(edited).hexdigest()
+                    }
+                    record = {**manifest, "sha256": checksums}
+                    (root / "integrity-manifest.json").write_bytes(
+                        json.dumps(record).encode()
+                    )
+                    with self.assertRaisesRegex(ValueError, expected_error):
+                        verify_public_pilot(root)
