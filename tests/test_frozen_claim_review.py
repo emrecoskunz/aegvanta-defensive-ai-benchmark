@@ -6,6 +6,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from aegvanta_bench.__main__ import write_json
+from aegvanta_bench.dataset import canonical
 from aegvanta_bench.providers import Mock
 from experiments.claim_review import comparison
 from experiments.frozen_claim_review import (
@@ -13,6 +14,7 @@ from experiments.frozen_claim_review import (
     PARTITION,
     issue_review,
     select_review,
+    verify_issued_source,
     visible_evidence,
 )
 from experiments.frozen_study import load_observations, make_plan
@@ -120,6 +122,8 @@ class FrozenClaimReviewTests(unittest.TestCase):
                 ):
                     self.assertNotIn(hidden, raw)
                 custody = json.loads(key_file.read_bytes())
+                self.assertNotIn(custody["blinding_key"], raw)
+                self.assertNotIn(custody["blinding_key"], blank_file.read_text())
                 packet = json.loads(raw)
                 self.assertEqual(
                     custody["counts"],
@@ -202,6 +206,76 @@ class FrozenClaimReviewTests(unittest.TestCase):
                 self.assertNotIn("synthetic test only", json.dumps(result))
                 with self.assertRaisesRegex(ValueError, "expected partition"):
                     comparison(*args)
+
+    def test_rebuilds_the_blinded_packet_for_both_provider_profiles(self):
+        for profile, arm_count in (("openai", 2), ("anthropic", 4)):
+            with self.subTest(profile=profile), TemporaryDirectory() as tmp:
+                manifest, cohort, plan, captures, calibration = review_fixture(profile)
+                root = Path(tmp) / "review"
+                issue_review(manifest, cohort, plan, captures, calibration, root)
+                packet = (root / "reviewer/packet.json").read_bytes()
+                custodian = (root / "custody/custodian.json").read_bytes()
+                issued = (root / "custody/issue-receipt.json").read_bytes()
+                recorded = sha256(issued).hexdigest()
+                with patch("secrets.token_bytes", side_effect=AssertionError("new key")):
+                    result = verify_issued_source(
+                        manifest,
+                        cohort,
+                        plan,
+                        reversed(captures),
+                        calibration,
+                        issued=issued,
+                        issue_sha256=recorded,
+                        packet=packet,
+                        custodian=custodian,
+                    )
+                self.assertEqual(result["issue_receipt_sha256"], recorded)
+                self.assertEqual(result["response_counts"]["planned"], arm_count * 6)
+                self.assertEqual(result["claim_count"], arm_count * 8)
+                self.assertEqual(result["sampled_families"], 2)
+                self.assertFalse(result["reference_files_read"])
+                self.assertNotIn(json.loads(custodian)["blinding_key"], json.dumps(result))
+
+    def test_rejects_repinned_packet_and_custody_changes(self):
+        sources = review_fixture("openai")
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp) / "review"
+            issue_review(*sources, root)
+            packet = json.loads((root / "reviewer/packet.json").read_bytes())
+            custody = json.loads((root / "custody/custodian.json").read_bytes())
+            issue = json.loads((root / "custody/issue-receipt.json").read_bytes())
+
+        def verify_repinned():
+            packet_bytes = canonical(packet)
+            issue["packet_sha256"] = custody["packet_file_sha256"] = sha256(
+                packet_bytes
+            ).hexdigest()
+            custody_bytes = canonical(custody)
+            issue["custodian_sha256"] = sha256(custody_bytes).hexdigest()
+            issue_bytes = canonical(issue)
+            return verify_issued_source(
+                *sources,
+                issued=issue_bytes,
+                issue_sha256=sha256(issue_bytes).hexdigest(),
+                packet=packet_bytes,
+                custodian=custody_bytes,
+            )
+
+        verify_repinned()
+        original_citation = packet["items"][0]["citations"][0]
+        packet["items"][0]["citations"][0] = "E-" + "a" * 24
+        with self.assertRaisesRegex(ValueError, "Issued packet differs"):
+            verify_repinned()
+        packet["items"][0]["citations"][0] = original_citation
+
+        reference = next(iter(custody["references"].values()))
+        reference["family"] = "fictional-replacement-family"
+        with self.assertRaisesRegex(ValueError, "Issued custody differs"):
+            verify_repinned()
+
+        custody.pop("blinding_key")
+        with self.assertRaisesRegex(ValueError, "lacks the issued study blinding key"):
+            verify_repinned()
 
     def test_altered_selection_and_missing_arm_fail_before_writing_packet(self):
         manifest, cohort, raw, captures, calibration = review_fixture("openai")

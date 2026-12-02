@@ -64,9 +64,24 @@ python -m experiments.frozen_claim_review issue "${study[@]}" \
   --private-directory private/study-review
 ```
 
-The issuer checks the committed selection and validates every capture before writing files. It pools items across arms, randomly remaps identifiers and timestamps, and projects evidence to the typed fields used in the rubric. Model identities, conditions, free text, automated judgments and arm mappings remain outside the reviewer packet. Related observations may still have recognizable structures. Remapping reduces accidental linkage without establishing perfect blinding.
+The issuer checks the committed selection and validates every capture before writing files. It pools items across arms, remaps identifiers and timestamps using a fresh private blinding key, and projects evidence to the typed fields used in the rubric. Model identities, conditions, free text, automated judgments and arm mappings remain outside the reviewer packet. Related observations may still have recognizable structures. Remapping reduces accidental linkage without establishing perfect blinding.
 
-After the issuance receipt exists, give each authorized reviewer a separate copy of the two files under `reviewer/` and this guide. Keep the `custody/` directory private. Record the two completed rating files separately before either reviewer sees the other's work. Use the receipt's file digests for comparison.
+Record the issue receipt's exact SHA-256 in the private study register. The designated evaluator can rebuild a newly issued packet and its custody mapping from the manifest, committed sample plan, observations and saved normalized captures. Use the same `study` arguments and all registered arms. The command reads the blinding key from the original custodian file and emits only aggregate counts and file digests. The evaluator can run it before sharing the packet or after a review has closed.
+
+```bash
+python -m experiments.frozen_claim_review verify-source "${study[@]}" \
+  --review-plan private/semantic-review-plan.json \
+  --arm private/standard-plan.json private/standard-transcript.json \
+  --arm private/grounded-plan.json private/grounded-transcript.json \
+  --issue-receipt private/study-review/custody/issue-receipt.json ISSUE_RECEIPT_SHA256 \
+  --packet private/study-review/reviewer/packet.json \
+  --custodian private/study-review/custody/custodian.json \
+  --out private/study-review-source.json
+```
+
+The source check covers the exact selected trial, observation projection, claim predicates, citation aliases, machine judgments and planned or excluded slots. It uses no reference labels or rating files. Older issues without a recorded blinding key still support their original agreement workflow. Use the evaluator revision recorded by the manifest.
+
+After the issuance receipt exists, give each authorized reviewer a separate copy of the two files under `reviewer/` and this guide. Keep the `custody/` directory and blinding key private. Record the two completed rating files separately before either reviewer sees the other's work. Use the receipt's file digests for comparison.
 
 ```bash
 python -m experiments.frozen_claim_review compare \

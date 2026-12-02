@@ -1,12 +1,14 @@
 """Issue a pooled, blinded claim review from verified frozen study captures."""
 
 import argparse
+import hmac
+import re
 import secrets
 from hashlib import sha256
 
 from aegvanta_bench.__main__ import write_json
 from aegvanta_bench.annotation import REVIEW_SOURCES, staged_review_directory
-from aegvanta_bench.dataset import digest
+from aegvanta_bench.dataset import canonical, digest
 from experiments.claim_review import build_claim_packet, comparison, write_packet_files
 from experiments.frozen_observations import evidence_for_review
 from experiments.frozen_study import check_captures, load_observations
@@ -63,9 +65,13 @@ def select_review(manifest, cohort, raw):
     return plan["trial"], set(selected)
 
 
-def prepare_review(manifest, cohort, review_plan, captures, calibration):
+def prepare_review(
+    manifest, cohort, review_plan, captures, calibration, *, blinding_key=None
+):
     trial, families = select_review(manifest, cohort, review_plan)
     arms = check_captures(manifest, cohort, captures, calibration)
+    if blinding_key is None:
+        blinding_key = secrets.token_bytes(32)
     pool = [
         (key, row["family"], row["observation"])
         for key, row in sorted(cohort.items())
@@ -78,8 +84,13 @@ def prepare_review(manifest, cohort, review_plan, captures, calibration):
     for index, ((model, condition), (plan, transcript, validated)) in enumerate(
         sorted(arms.items())
     ):
+        arm_key = hmac.digest(
+            blinding_key,
+            canonical(("semantic-review-arm-v1", model, condition)),
+            "sha256",
+        )
         arm_packet, arm_counts, claims = build_claim_packet(
-            pool, transcript, validated[0], trial, visible_evidence
+            pool, transcript, validated[0], trial, visible_evidence, secret=arm_key
         )
         if (
             packet["observations"].keys() & arm_packet["observations"].keys()
@@ -101,7 +112,7 @@ def prepare_review(manifest, cohort, review_plan, captures, calibration):
                 "transcript_sha256": digest(transcript),
             }
         )
-    secrets.SystemRandom().shuffle(packet["items"])
+    packet["items"].sort(key=lambda row: row["item"])
     custody = {
         "version": 1,
         "partition": PARTITION,
@@ -116,6 +127,7 @@ def prepare_review(manifest, cohort, review_plan, captures, calibration):
         "counts": counts,
         "arms": private_arms,
         "references": references,
+        "blinding_key": blinding_key.hex(),
     }
     return packet, custody
 
@@ -149,28 +161,110 @@ def _write_study_review(directory, packet, custody):
     )
 
 
+def verify_issued_source(
+    manifest,
+    cohort,
+    review_plan,
+    captures,
+    calibration,
+    *,
+    issued,
+    issue_sha256,
+    packet,
+    custodian,
+):
+    """Rebuild the source projection using the issued packet's private blinding key."""
+    if sha256(issued).hexdigest() != issue_sha256:
+        raise ValueError("Issue receipt differs from its recorded SHA-256")
+    issue = decode_json(issued)
+    object_with_fields(
+        issue,
+        set(BINDINGS)
+        | {
+            "version",
+            "packet_sha256",
+            "custodian_sha256",
+            "blank_sha256",
+            "human_independence_verified",
+        },
+        "review issue receipt",
+    )
+    packet_sha256 = sha256(packet).hexdigest()
+    custodian_sha256 = sha256(custodian).hexdigest()
+    if (
+        type(issue["version"]) is not int
+        or issue["version"] != 1
+        or issue["human_independence_verified"] is not False
+        or issue["packet_sha256"] != packet_sha256
+        or issue["custodian_sha256"] != custodian_sha256
+    ):
+        raise ValueError("Packet and custody files differ from the issued review")
+    custody = decode_json(custodian)
+    key = custody.get("blinding_key")
+    if not isinstance(key, str) or not re.fullmatch(r"[0-9a-f]{64}", key):
+        raise ValueError("Custodian file lacks the issued study blinding key")
+    rebuilt_packet, rebuilt_custody = prepare_review(
+        manifest,
+        cohort,
+        review_plan,
+        captures,
+        calibration,
+        blinding_key=bytes.fromhex(key),
+    )
+    if canonical(decode_json(packet)) != canonical(rebuilt_packet):
+        raise ValueError("Issued packet differs from the frozen sample and captures")
+    rebuilt_custody["packet_file_sha256"] = packet_sha256
+    if canonical(custody) != canonical(rebuilt_custody):
+        raise ValueError("Issued custody differs from the frozen sample and captures")
+    bindings = {field: custody[field] for field in BINDINGS}
+    if canonical({field: issue[field] for field in BINDINGS}) != canonical(bindings):
+        raise ValueError("Issue receipt does not match the frozen study and sample")
+    return {
+        "version": 1,
+        "purpose": "verified_semantic_review_source",
+        **bindings,
+        "issue_receipt_sha256": issue_sha256,
+        "packet_sha256": packet_sha256,
+        "custodian_sha256": custodian_sha256,
+        "trial": custody["trial"],
+        "response_counts": custody["counts"],
+        "claim_count": len(rebuilt_packet["items"]),
+        "transcript_source": custody["transcript_source"],
+        "provider_origin_verified": False,
+        "human_independence_verified": False,
+        "reference_files_read": False,
+        "api_calls_this_command": 0,
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     subcommands = parser.add_subparsers(dest="command", required=True)
     issue = subcommands.add_parser("issue")
+    verify = subcommands.add_parser("verify-source")
     compare = subcommands.add_parser("compare")
-    for field in (
-        "manifest",
-        "settings",
-        "observations",
-        "review-plan",
-        "private-directory",
-    ):
-        issue.add_argument(f"--{field}", required=True)
-    issue.add_argument(
-        "--calibration",
-        nargs=3,
-        action="append",
-        required=True,
-        metavar=("PLAN", "TRANSCRIPT", "FIT"),
-    )
-    issue.add_argument(
-        "--arm", nargs=2, action="append", required=True, metavar=("PLAN", "TRANSCRIPT")
+    for command in (issue, verify):
+        for field in ("manifest", "settings", "observations", "review-plan"):
+            command.add_argument(f"--{field}", required=True)
+        command.add_argument(
+            "--calibration",
+            nargs=3,
+            action="append",
+            required=True,
+            metavar=("PLAN", "TRANSCRIPT", "FIT"),
+        )
+        command.add_argument(
+            "--arm",
+            nargs=2,
+            action="append",
+            required=True,
+            metavar=("PLAN", "TRANSCRIPT"),
+        )
+    issue.add_argument("--private-directory", required=True)
+    for field in ("packet", "custodian", "out"):
+        verify.add_argument(f"--{field}", required=True)
+    verify.add_argument(
+        "--issue-receipt", nargs=2, required=True, metavar=("FILE", "RECORDED_SHA256")
     )
     for field in (
         "packet",
@@ -187,21 +281,32 @@ def main():
     compare.add_argument("--second-sha256")
     args = parser.parse_args()
     try:
-        if args.command == "issue":
+        if args.command in ("issue", "verify-source"):
             manifest, settings = read_json(args.manifest), read_json(args.settings)
             calibration = [
                 tuple(read_json(path) for path in arm) for arm in args.calibration
             ]
             verify_manifest(manifest, settings, calibration)
             cohort = load_observations(read_json_bytes(args.observations), manifest)
-            issue_review(
+            sources = (
                 manifest,
                 cohort,
                 read_json_bytes(args.review_plan),
                 (tuple(read_json(path) for path in arm) for arm in args.arm),
                 calibration,
-                args.private_directory,
             )
+            if args.command == "issue":
+                issue_review(*sources, args.private_directory)
+            else:
+                issue_path, issue_sha256 = args.issue_receipt
+                result = verify_issued_source(
+                    *sources,
+                    issued=read_json_bytes(issue_path),
+                    issue_sha256=issue_sha256,
+                    packet=read_json_bytes(args.packet),
+                    custodian=read_json_bytes(args.custodian),
+                )
+                write_json(args.out, result)
         else:
             result = comparison(
                 args.packet,

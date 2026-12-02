@@ -31,9 +31,12 @@ from experiments.review_intervals import family_cluster_agreement
 BINARY = ("supported", "unsupported")
 
 
-def build_claim_packet(cases, transcript, outcomes, trial, project=None):
+def build_claim_packet(
+    cases, transcript, outcomes, trial, project=None, *, secret=None
+):
     """Blind selected observations and claims from an already validated transcript."""
-    secret = secrets.token_bytes(32)
+    if secret is None:
+        secret = secrets.token_bytes(32)
 
     def alias(*parts):
         return hmac.new(secret, canonical(parts), sha256).hexdigest()[:24]
