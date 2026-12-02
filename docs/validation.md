@@ -112,6 +112,24 @@ This offline diagnostic verifies the public calibration export against its diges
 
 Apply the threshold fitted on the original rows to these controls. The report also fits six thresholds on the original rows, each time excluding the source family of the controls it will score. All cutoffs use the original label distribution. The constructed set changes the evaluation distribution for this sensitivity check. Its 24 escalation cases provide controlled counterexamples and do not increase the independent sample size. The diagnostic does not change the registered cutoff or provide a model performance estimate. Use `--provider mock` for a separate negative fixture.
 
+To replay saved native responses, prepare a separate stress plan and export its request bodies. This example selects the OpenAI response layout with a synthetic source declaration. Use the same provider, exact model, prompt condition, source kind and explicit output token cap as the original calibration plan.
+
+```sh
+python -m experiments.evidence_join_capture plan --calibration-stress --source-kind synthetic_fixture --capture-id example-stress --provider openai --model fixture-only --condition grounded --repeats 2 --output-token-cap 256 --out runs/stress-plan.json
+python -m experiments.evidence_join_capture requests --plan runs/stress-plan.json --out runs/stress-requests.json
+```
+
+Retain the original and stress responses in the [native capture format](offline-transcripts.md#import-an-existing-provider-export). Normalize the original capture and save its [fit receipt](offline-transcripts.md#fit-and-verify-a-saved-calibration-cutoff). Record the SHA-256 of each raw capture file. The command uses the raw files to verify the supplied receipt and to prevent request or response ID reuse across captures.
+
+```sh
+python -m experiments.calibration_stress_capture \
+  --calibration runs/calibration-plan.json runs/calibration-native.json "$CALIBRATION_SHA256" \
+  --stress runs/stress-plan.json runs/stress-native.json "$STRESS_SHA256" \
+  --fit-receipt runs/calibration-fit.json --out runs/replayed-calibration-stress.json
+```
+
+The report counts planned repeats, missing responses and invalid outputs. The fixed and family-excluded cutoffs use only the original capture. Stress requests omit analyst handoffs and the report records any handoff policy on the original capture. Interpret the two evaluations as sensitivity diagnostics across different case sets. The command runs locally and leaves provider origin unverified. It makes no model calls and posts no funding receipts.
+
 ## Escalation-family support in saved calibration captures
 
 Run the analysis with the plan and transcript from the [saved calibration example](offline-transcripts.md#fit-and-verify-a-saved-calibration-cutoff).

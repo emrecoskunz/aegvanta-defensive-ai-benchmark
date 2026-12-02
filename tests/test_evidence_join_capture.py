@@ -8,10 +8,13 @@ from itertools import permutations
 from pathlib import Path
 from unittest.mock import patch
 
-from aegvanta_bench.dataset import canonical, digest
+from aegvanta_bench.dataset import canonical, digest, pilot_cases
 from aegvanta_bench.providers import Baseline, Mock
-from experiments.evidence_join_controls import DESIGN, HANDOFF_DESIGN, HANDOFFS
+from experiments.calibration_sensitivity import fit_threshold
+from experiments.calibration_stress_capture import replay
+from experiments.capture_calibration import fit_capture
 from experiments.evidence_join_capture import (
+    CALIBRATION_STRESS,
     capture_plan,
     compare,
     handoff_schedule,
@@ -21,6 +24,8 @@ from experiments.evidence_join_capture import (
     score_capture,
     verify_plan,
 )
+from experiments.evidence_join_controls import DESIGN, HANDOFF_DESIGN, HANDOFFS
+from experiments.offline_transcripts import make_plan, normalize_capture, pilot_requests
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -36,13 +41,18 @@ def arm(controls, provider, condition, source="synthetic_fixture", *, design=DES
         "output_token_cap": 256,
     }
     plan, requests = capture_plan(controls, settings, design=design)
+    return plan, native_fixture(controls[0], plan, requests)
+
+
+def native_fixture(cases, plan, requests):
+    condition = plan["condition"]
     fixture = Baseline() if condition == "grounded" else Mock()
     records = []
     for trial in range(1, plan["repeats"] + 1):
-        for case in controls[0]:
+        for case in cases:
             identifier = f"{condition}-{trial}-{case.case_id}"
             text = fixture.predict(case.observation, condition)
-            if provider == "openai":
+            if plan["provider"] == "openai":
                 response = {
                     "id": f"resp-{identifier}",
                     "object": "response",
@@ -72,17 +82,34 @@ def arm(controls, provider, condition, source="synthetic_fixture", *, design=DES
                     "case_id": case.case_id,
                     "request": requests["bodies"][case.case_id],
                     "provider_request_id": identifier
-                    if source == "provider_export"
+                    if plan["source_kind"] == "provider_export"
                     else None,
                     "response": response,
                 }
             )
-    return plan, {"version": 1, "plan_sha256": digest(plan), "records": records}
+    return {"version": 1, "plan_sha256": digest(plan), "records": records}
 
 
 def sealed(plan, capture):
     raw = canonical(capture)
     return plan, raw, sha256(raw).hexdigest()
+
+
+def calibration_fixture(provider, source, *, cap=256):
+    plan = make_plan(
+        source,
+        f"calibration-{provider}",
+        provider,
+        "fixture-only",
+        "grounded",
+        2,
+        partition="calibration",
+        output_token_cap=cap,
+    )
+    cases = pilot_cases("calibration")
+    return plan, native_fixture(
+        cases, plan, pilot_requests(plan, partition="calibration")
+    )
 
 
 def journal_for(schedule, captures):
@@ -107,6 +134,147 @@ def journal_for(schedule, captures):
             }
         )
     return {"version": 1, "schedule_sha256": digest(schedule), "records": records}
+
+
+class CalibrationStressCaptureTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.controls = load_controls(ROOT, CALIBRATION_STRESS)
+
+    def test_balanced_stress_replay_never_fits_on_stress_records(self):
+        for provider in ("openai", "anthropic"):
+            with self.subTest(provider=provider):
+                plan, calibration = calibration_fixture(provider, "synthetic_fixture")
+                calibrated = normalize_capture(
+                    plan, calibration, partition="calibration"
+                )
+                fit = fit_capture(plan, calibrated)
+                stress_plan, stress = arm(
+                    self.controls, provider, "grounded", design=CALIBRATION_STRESS
+                )
+                self.assertEqual(
+                    len(verify_plan(self.controls, stress_plan)["bodies"]), 72
+                )
+                escalation = next(
+                    case.case_id
+                    for case in self.controls[0]
+                    if case.label == "escalation_required"
+                )
+                next(row for row in stress["records"] if row["case_id"] == escalation)[
+                    "response"
+                ] = None
+                fits = []
+
+                def record_fit(rows, risk):
+                    fits.append(Counter(row["family"] for row in rows))
+                    return fit_threshold(rows, risk)
+
+                with (
+                    patch(
+                        "socket.socket", side_effect=AssertionError("Network accessed")
+                    ),
+                    patch(
+                        "experiments.calibration_sensitivity.fit_threshold",
+                        side_effect=record_fit,
+                    ),
+                ):
+                    report = replay(
+                        self.controls,
+                        sealed(plan, calibration),
+                        fit,
+                        sealed(stress_plan, stress),
+                    )
+                self.assertEqual(
+                    [sum(counts.values()) for counts in fits], [36] + [30] * 6
+                )
+                self.assertEqual(
+                    {next(iter(fits[0].keys() - fold.keys())) for fold in fits[1:]},
+                    set(fits[0]),
+                )
+                self.assertEqual(report["calibration"]["fit_sha256"], digest(fit))
+                self.assertEqual(
+                    report["calibration"]["fit_support"][
+                        "escalation_required_families"
+                    ],
+                    1,
+                )
+                self.assertEqual(
+                    report["stress"]["reference_counts"],
+                    dict.fromkeys(
+                        (
+                            "benign",
+                            "escalation_required",
+                            "insufficient_evidence",
+                        ),
+                        48,
+                    ),
+                )
+                self.assertEqual(report["stress"]["support"]["families"], 6)
+                self.assertEqual(report["stress"]["failed_attempts"], 1)
+                self.assertEqual(report["stress"]["invalid_outputs"], 1)
+                self.assertEqual(
+                    report["fixed_original_fit"]["pooled"]["correct_escalations"], 47
+                )
+                self.assertEqual(
+                    report["exclude_source_family_from_fit"]["pooled"][
+                        "deferred_escalations"
+                    ],
+                    1,
+                )
+                self.assertEqual(report["source_kind"], "synthetic_fixture")
+                for fact in (
+                    "stress_controls_used_for_fitting",
+                    "independent_final_test",
+                    "provider_origin_verified",
+                ):
+                    self.assertFalse(report[fact])
+                self.assertEqual(report["api_calls_this_command"], 0)
+
+    def test_rejects_inconsistent_locks_fit_config_and_reused_native_ids(self):
+        # These invented native IDs exercise the provider-export validation path.
+        source = "provider_export"
+        plan, calibration = calibration_fixture("openai", source)
+        stress_plan, stress = arm(
+            self.controls, "openai", "grounded", source, design=CALIBRATION_STRESS
+        )
+        fit = fit_capture(
+            plan, normalize_capture(plan, calibration, partition="calibration")
+        )
+        original, locked_stress = sealed(plan, calibration), sealed(stress_plan, stress)
+        for field, value, message in (
+            ("partition", "pilot/development", "original public pilot calibration"),
+            ("output_token_cap", 512, "disagree on output_token_cap"),
+            ("capture_id", stress_plan["capture_id"], "separate capture IDs"),
+            ("source_kind", "synthetic_fixture", "disagree on source_kind"),
+        ):
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, message):
+                replay(
+                    self.controls,
+                    (dict(plan, **{field: value}), *original[1:]),
+                    fit,
+                    locked_stress,
+                )
+        for damaged_fit, other_stress, message in (
+            (dict(fit, version=9), locked_stress, "Fit receipt differs"),
+            (
+                fit,
+                (stress_plan, locked_stress[1] + b" ", locked_stress[2]),
+                "recorded SHA-256",
+            ),
+        ):
+            with (
+                self.subTest(message=message),
+                self.assertRaisesRegex(ValueError, message),
+            ):
+                replay(self.controls, original, damaged_fit, other_stress)
+        for field, message in (
+            ("provider_request_id", "reuse a provider request ID"),
+            ("response", "reuse a provider response body ID"),
+        ):
+            duplicate = deepcopy(stress)
+            duplicate["records"][0][field] = calibration["records"][0][field]
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, message):
+                replay(self.controls, original, fit, sealed(stress_plan, duplicate))
 
 
 class EvidenceJoinCaptureTests(unittest.TestCase):

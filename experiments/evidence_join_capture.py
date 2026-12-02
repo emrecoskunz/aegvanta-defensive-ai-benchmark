@@ -1,4 +1,4 @@
-"""Prepare and compare offline provider captures for matched development joins."""
+"""Prepare and compare offline provider captures for matched pilot joins."""
 
 import argparse
 from collections import Counter, defaultdict
@@ -13,6 +13,8 @@ from aegvanta_bench.providers import PROMPTS
 from aegvanta_bench.run import protocol_hash
 from aegvanta_bench.trials import DEFAULT_DRAWS, DEFAULT_SEED
 from experiments.acquisition_order import METHOD, audit_journal, paired_slots
+from experiments.calibration_stress import DESIGN as CALIBRATION_STRESS
+from experiments.calibration_stress import reference_inputs, stress_cases
 from experiments.evidence_join_controls import (
     DESIGN,
     HANDOFF_DESIGN,
@@ -41,7 +43,13 @@ from experiments.paired_comparison import deltas, paired_intervals, summarize_bl
 from experiments.provider_capture import identifier
 
 PARTITION = "pilot/development/matched_evidence_joins"
-PARTITIONS = {DESIGN: PARTITION, HANDOFF_DESIGN: "pilot/development/handoff_crossover"}
+PARTITIONS = {
+    DESIGN: PARTITION,
+    HANDOFF_DESIGN: "pilot/development/handoff_crossover",
+    CALIBRATION_STRESS: "pilot/calibration/matched_stress",
+}
+DEVELOPMENT_BINDINGS = ("development_observations_sha256", "development_sha256")
+STRESS_BINDINGS = ("calibration_export_sha256", "stress_observations_sha256")
 HANDOFF_ORDER = "handoff_counterbalance_v1"
 SETTINGS = (
     "source_kind",
@@ -55,8 +63,6 @@ SETTINGS = (
 FIELDS = PLAN_FIELDS | {
     "design",
     "output_token_cap",
-    "development_sha256",
-    "development_observations_sha256",
     "control_references_sha256",
 }
 
@@ -64,6 +70,9 @@ FIELDS = PLAN_FIELDS | {
 def load_controls(root, design=DESIGN):
     if design not in PARTITIONS:
         raise ValueError("Unsupported join capture design")
+    if design == CALIBRATION_STRESS:
+        original, fingerprint = reference_inputs(root)
+        return stress_cases(original), fingerprint
     by_axis, _, fingerprint = development_controls(root)
     controls = [case for cases in by_axis.values() for case in cases]
     if design == HANDOFF_DESIGN:
@@ -90,6 +99,9 @@ def capture_plan(controls, settings, *, design=DESIGN):
         raise ValueError(f"Repeats must be an integer from 1 to {MAX_REPEATS}")
     validate_output_token_cap(provider, cap)
     cases, fingerprint = controls
+    export_key, observations_key = (
+        STRESS_BINDINGS if design == CALIBRATION_STRESS else DEVELOPMENT_BINDINGS
+    )
     bodies = {
         case.case_id: request_body(provider, model, case.observation, condition, cap)
         for case in cases
@@ -101,8 +113,8 @@ def capture_plan(controls, settings, *, design=DESIGN):
         **settings,
         "protocol_sha256": protocol_hash(),
         "prompt_sha256": digest(PROMPTS[condition]),
-        "development_observations_sha256": fingerprint,
-        "development_sha256": digest(
+        export_key: fingerprint,
+        observations_key: digest(
             [(case.case_id, case.observation) for case in cases]
         ),
         "control_references_sha256": digest(
@@ -117,20 +129,38 @@ def capture_plan(controls, settings, *, design=DESIGN):
 
 
 def verify_plan(controls, plan):
-    object_with_fields(plan, FIELDS, "join capture plan")
+    is_stress = isinstance(plan, dict) and plan.get("design") == CALIBRATION_STRESS
+    keys = STRESS_BINDINGS if is_stress else DEVELOPMENT_BINDINGS
+    object_with_fields(plan, FIELDS | set(keys), "join capture plan")
     expected, requests = capture_plan(
         controls, {key: plan[key] for key in SETTINGS}, design=plan["design"]
     )
     if digest(expected) != digest(plan):
-        raise ValueError("Plan does not match the public development join controls")
+        raise ValueError(
+            "Plan does not match the public calibration stress controls"
+            if is_stress
+            else "Plan does not match the public development join controls"
+        )
     return requests
+
+
+def decode_locked_capture(raw, recorded_sha256):
+    if sha256(raw).hexdigest() != recorded_sha256:
+        raise ValueError("Capture file differs from its recorded SHA-256")
+    return decode_json(raw)
+
+
+def response_ids(capture):
+    return {
+        row["response"]["id"]
+        for row in capture["records"]
+        if row["response"] is not None
+    }
 
 
 def score_capture(controls, plan, raw, recorded_sha256):
     verify_plan(controls, plan)
-    if sha256(raw).hexdigest() != recorded_sha256:
-        raise ValueError("Capture file differs from its recorded SHA-256")
-    capture = decode_json(raw)
+    capture = decode_locked_capture(raw, recorded_sha256)
     transcript = normalize_capture_records(plan, capture)
     cases, _ = controls
     by_id = {case.case_id: case for case in cases}
@@ -140,12 +170,7 @@ def score_capture(controls, plan, raw, recorded_sha256):
         result = adjudicate(by_id[row["case_id"]], row["output"])
         result["acquisition_failed"] = row["status"] == "failed"
         scored[slot] = result
-    body_ids = {
-        row["response"]["id"]
-        for row in capture["records"]
-        if row["response"] is not None
-    }
-    return scored, transcript, body_ids
+    return scored, transcript, response_ids(capture)
 
 
 def replay_handoffs(
@@ -495,7 +520,14 @@ def main():
             choices=choices.get(field),
             type=int if field in ("repeats", "output_token_cap") else str,
         )
-    plan_parser.add_argument("--handoff-crossover", action="store_true")
+    designs = plan_parser.add_mutually_exclusive_group()
+    designs.add_argument(
+        "--handoff-crossover", dest="design", action="store_const", const=HANDOFF_DESIGN
+    )
+    designs.add_argument(
+        "--calibration-stress", dest="design", action="store_const", const=CALIBRATION_STRESS
+    )
+    plan_parser.set_defaults(design=DESIGN)
     requests_parser = sub.add_parser("requests")
     requests_parser.add_argument("--plan", required=True)
     handoff_order_parser = sub.add_parser("handoff-schedule")
@@ -537,11 +569,10 @@ def main():
                 acquisition = read_json(file), checksum, read_json(args.journal)
         root = Path(__file__).resolve().parents[1]
         if args.command == "plan":
-            design = HANDOFF_DESIGN if args.handoff_crossover else DESIGN
             result, _ = capture_plan(
-                load_controls(root, design),
+                load_controls(root, args.design),
                 {key: getattr(args, key) for key in SETTINGS},
-                design=design,
+                design=args.design,
             )
         elif args.command in ("requests", "handoff-schedule", "handoff-replay"):
             plan = read_json(args.plan)
