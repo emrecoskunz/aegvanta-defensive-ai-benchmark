@@ -25,7 +25,7 @@ from experiments.frozen_acquisition import METHOD
 from experiments.frozen_acquisition import audit as audit_acquisition
 from experiments.frozen_claim_review import BINDINGS as REVIEW_BINDINGS
 from experiments.frozen_claim_review import PARTITION as REVIEW_PARTITION
-from experiments.frozen_claim_review import validate_review_plan
+from experiments.frozen_claim_review import validate_review_plan, verify_issued_source
 from experiments.frozen_failure_comparison import report_study as compare_failures
 from experiments.frozen_study import (
     INTERVAL,
@@ -555,6 +555,30 @@ def replay_review_content(recorded, issue, paths):
     return replay_content_sha(recorded, rebuilt, "semantic review")
 
 
+def replay_review_source(manifest, documents, paths, *, observations, calibration, arms):
+    sources = [tuple(read_json(path) for path in group) for group in calibration]
+    verify_manifest(manifest, manifest["settings"], sources)
+    cohort = load_observations(read_json_bytes(observations), manifest)
+    captures = (tuple(read_json(path) for path in group) for group in arms)
+    receipt, receipt_digest = documents["review_issue"]
+    packet, custodian, _, _ = paths
+    rebuilt = verify_issued_source(
+        manifest,
+        cohort,
+        documents["review_plan"][0],
+        captures,
+        sources,
+        issued=receipt,
+        issue_sha256=receipt_digest,
+        packet=read_json_bytes(packet),
+        custodian=read_json_bytes(custodian),
+    )
+    return {
+        "content_sha256": sha256(canonical(rebuilt)).hexdigest(),
+        "observation_cases": len(cohort),
+    }
+
+
 def verify_acquisition_replay(
     manifest, cohort, captures, sources, *, reports, acquisition_inputs, raw_captures
 ):
@@ -655,10 +679,13 @@ def verify_reports(
     replay=None,
     acquisition_replay=None,
     review_replay=None,
+    review_source_replay=None,
     usage_replay=None,
 ):
     if acquisition_replay is not None and replay is None:
         raise ValueError("Acquisition replay requires score replay inputs")
+    if review_source_replay is not None and review_replay is None:
+        raise ValueError("Semantic review source replay requires agreement replay inputs")
     reports, hashes = read_pinned(documents)
     manifest = reports["manifest"]
     check_manifest_digest(manifest)
@@ -754,6 +781,10 @@ def verify_reports(
     if review_replay is not None:
         if issue is None:
             raise ValueError("Semantic review replay requires the pinned issue receipt")
+        if review_source_replay is not None:
+            review["source_replay"] = replay_review_source(
+                manifest, documents, review_replay, **review_source_replay
+            )
         review["review_content_sha256"] = replay_review_content(
             reports["review"], issue, review_replay
         )
@@ -771,6 +802,12 @@ def verify_reports(
         usage["usage_report_content_sha256"] = replay_usage_content(
             manifest, documents["score"], reports["usage"], **usage_replay
         )
+    observed_cases = max(
+        replayed["scored_cases"] if replayed is not None else 0,
+        review["source_replay"]["observation_cases"]
+        if review_source_replay is not None
+        else 0,
+    )
     return {
         "version": 1,
         "purpose": "verified_report_links",
@@ -797,9 +834,9 @@ def verify_reports(
         "billing_verified": False,
         "execution_authorized": False,
         "api_calls_this_command": 0,
-        "held_out_cases_loaded": replayed["scored_cases"]
-        if replayed is not None and scope["source_kind"] == "provider_export"
-        else 0,
+        "held_out_cases_loaded": (
+            observed_cases if scope["source_kind"] == "provider_export" else 0
+        ),
     }
 
 
@@ -834,6 +871,7 @@ def main():
     parser.add_argument(
         "--replay-review", nargs=4, metavar=("PACKET", "CUSTODIAN", "FIRST", "SECOND")
     )
+    parser.add_argument("--replay-review-source", metavar="OBSERVATIONS")
     parser.add_argument("--out", required=True)
     args = parser.parse_args()
     replay_sources = {
@@ -850,11 +888,19 @@ def main():
         parser.error(
             "--replay-usage-ledger requires --usage, --replay-calibration and --replay-arm"
         )
-    if any(replay_sources.values()) and not (
-        args.replay_custody or args.replay_usage_ledger
+    if args.replay_review_source and (
+        not args.replay_review or not all(replay_sources.values())
     ):
         parser.error(
-            "--replay-custody or --replay-usage-ledger is required with capture inputs"
+            "--replay-review-source requires --replay-review, --replay-calibration "
+            "and --replay-arm"
+        )
+    if any(replay_sources.values()) and not (
+        args.replay_custody or args.replay_usage_ledger or args.replay_review_source
+    ):
+        parser.error(
+            "Supply --replay-custody, --replay-usage-ledger or "
+            "--replay-review-source with capture inputs"
         )
     replay = (
         {**replay_sources, "custody": args.replay_custody}
@@ -897,6 +943,11 @@ def main():
                 if args.replay_acquisition
                 else None,
                 review_replay=args.replay_review,
+                review_source_replay=(
+                    {**replay_sources, "observations": args.replay_review_source}
+                    if args.replay_review_source
+                    else None
+                ),
                 usage_replay=usage_replay,
             ),
         )

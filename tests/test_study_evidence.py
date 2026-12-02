@@ -1,3 +1,4 @@
+import json
 import unittest
 from copy import deepcopy
 from hashlib import sha256
@@ -7,12 +8,13 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from test_frozen_acquisition import captures_for, fixture_journal
-from test_frozen_study import build_fixture
+from test_frozen_study import build_fixture, fixture_artifacts, saved_capture
 from test_frozen_usage import declared_study_fixture
 from test_study_manifest import calibration_sources, settings_for
 from test_study_output_caps import fixture_caps
 from test_usage_reconciliation import PROGRAMS, receipt
 
+from aegvanta_bench.__main__ import write_json
 from aegvanta_bench.dataset import canonical, digest
 from aegvanta_bench.ledger import record_usage
 from experiments.calibration_family_risk import (
@@ -23,14 +25,17 @@ from experiments.calibration_family_risk import (
 )
 from experiments.frozen_acquisition import METHOD, make_schedule, requests_for
 from experiments.frozen_acquisition import audit as audit_acquisition
-from experiments.frozen_claim_review import PARTITION
+from experiments.claim_review import comparison
+from experiments.frozen_claim_review import BINDINGS, PARTITION, issue_review
 from experiments.frozen_study import (
     INTERVAL,
     join_references,
     load_observations,
+    make_plan,
     score_study,
 )
 from experiments.frozen_usage import collect_costs, reconcile_study
+from experiments.offline_transcripts import normalize_capture_records
 from experiments.request_budget import STATUSES
 from experiments.study_evidence import (
     PAIRED_FAMILY_OUTCOMES,
@@ -68,7 +73,9 @@ def add_family_comparisons(reports, count):
             }
 
 
-def report_fixture(profile, kind="synthetic_fixture", *, review_plan=None):
+def report_fixture(
+    profile, kind="synthetic_fixture", *, review_plan=None, observations=None
+):
     settings = settings_for(profile, kind)
     settings.update(
         version=2, output_token_caps=fixture_caps(profile), calibration_repeats=1
@@ -77,6 +84,8 @@ def report_fixture(profile, kind="synthetic_fixture", *, review_plan=None):
         settings["semantic_review_plan_sha256"] = sha256(
             canonical(review_plan)
         ).hexdigest()
+    if observations is not None:
+        settings["custody"]["observations_sha256"] = sha256(observations).hexdigest()
     calibration = calibration_sources(settings)
     manifest = build_manifest(settings, calibration)
     design = manifest["design"]
@@ -303,6 +312,125 @@ def review_fixture(reports, source="synthetic_fixture"):
 
 
 class StudyEvidenceTests(unittest.TestCase):
+    def test_combined_review_replay_checks_projection_before_agreement(self):
+        plan = {"version": 1, "trial": 2, "families": 2, "sampling_seed": 604}
+        raw, _ = fixture_artifacts("openai", 3)
+        reports = report_fixture("openai", review_plan=plan, observations=raw)
+        reports["review_plan"] = plan
+        manifest = reports["manifest"]
+        calibration = calibration_sources(manifest["settings"])
+        cohort = load_observations(raw, manifest)
+        captures = []
+        for arm in manifest["calibration"]:
+            model, condition = arm["model"], arm["condition"]
+            arm_plan = make_plan(manifest, cohort, condition, model, condition)
+            capture = saved_capture(
+                arm_plan,
+                cohort,
+                output_token_cap=manifest["settings"]["output_token_caps"][model],
+            )
+            if condition == "standard":
+                capture["records"][0]["response"] = None
+            transcript = normalize_capture_records(arm_plan, capture)
+            captures.append((arm_plan, transcript))
+            for name, value in (
+                ("plan_sha256", digest(arm_plan)),
+                ("transcript_sha256", digest(transcript)),
+            ):
+                reports["acquisition"][name][model][condition] = value
+                for report in ("score", "failures"):
+                    reports[report]["models"][model]["arms"][condition][name] = value
+
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            observations = root / "observations.json"
+            observations.write_bytes(raw)
+
+            def persisted(name, groups):
+                paths = []
+                for index, group in enumerate(groups):
+                    files = [
+                        root / f"{name}-{index}-{field}.json"
+                        for field in range(len(group))
+                    ]
+                    for file, document in zip(files, group, strict=True):
+                        write_json(file, document)
+                    paths.append(files)
+                return paths
+
+            inputs = {
+                "observations": observations,
+                "calibration": persisted("calibration", calibration),
+                "arms": persisted("capture", captures),
+            }
+            review_root = root / "issued"
+            issue_review(
+                manifest, cohort, canonical(plan), captures, calibration, review_root
+            )
+            packet = review_root / "reviewer/packet.json"
+            custody = review_root / "custody/custodian.json"
+            issue = json.loads((review_root / "custody/issue-receipt.json").read_bytes())
+            ratings = [
+                {"item": row["item"], "judgment": "supported", "rationale": "Fixture"}
+                for row in json.loads(packet.read_bytes())["items"]
+            ]
+            first, second = root / "first.json", root / "second.json"
+            for path in (first, second):
+                write_json(path, ratings)
+
+            def repin_agreement(packet_path, custody_path):
+                paths = (packet_path, custody_path, first, second)
+                packet_pin, custody_pin = (
+                    sha256(path.read_bytes()).hexdigest() for path in paths[:2]
+                )
+                reports["review_issue"] = {
+                    **issue,
+                    "packet_sha256": packet_pin,
+                    "custodian_sha256": custody_pin,
+                }
+                reports["review"] = comparison(
+                    *paths,
+                    packet_pin,
+                    custody_pin,
+                    "synthetic_fixture",
+                    partition=PARTITION,
+                    binding_fields=BINDINGS,
+                    include_family_intervals=True,
+                )
+                return paths
+
+            paths = repin_agreement(packet, custody)
+            with self.assertRaisesRegex(ValueError, "requires agreement replay inputs"):
+                verify_reports(pin(reports), review_source_replay=inputs)
+            with patch(
+                "experiments.study_evidence.join_references",
+                side_effect=AssertionError("source replay opened the reference join"),
+            ):
+                receipt = verify_reports(
+                    pin(reports), review_replay=paths, review_source_replay=inputs
+                )
+            semantic = receipt["semantic_review"]
+            self.assertEqual(semantic["source_replay"]["observation_cases"], len(cohort))
+            self.assertEqual(len(semantic["source_replay"]["content_sha256"]), 64)
+            self.assertEqual(len(semantic["review_content_sha256"]), 64)
+            self.assertEqual(receipt["held_out_cases_loaded"], 0)
+            self.assertNotIn("score_replay", receipt)
+
+            altered_packet, altered_custody = root / "repinned.json", root / "mapping.json"
+            changed = json.loads(packet.read_bytes())
+            changed["items"][0]["citations"][0] = "E-" + "a" * 24
+            write_json(altered_packet, changed)
+            mapping = json.loads(custody.read_bytes())
+            mapping["packet_file_sha256"] = sha256(altered_packet.read_bytes()).hexdigest()
+            write_json(altered_custody, mapping)
+            paths = repin_agreement(altered_packet, altered_custody)
+            legacy = verify_reports(pin(reports), review_replay=paths)
+            self.assertNotIn("source_replay", legacy["semantic_review"])
+            with self.assertRaisesRegex(ValueError, "Issued packet differs"):
+                verify_reports(
+                    pin(reports), review_replay=paths, review_source_replay=inputs
+                )
+
     def test_review_replay_requires_a_bound_issue_receipt_before_opening_review_inputs(
         self,
     ):

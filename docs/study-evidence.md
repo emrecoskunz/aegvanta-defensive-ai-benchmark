@@ -62,4 +62,14 @@ An authorized custodian can also recompute that comparison from the original iss
 
 The command checks that the issue receipt and comparison commit to the same packet, custodian and sampling plan. It then recomputes the agreement, family intervals and disagreement record and compares the complete canonical report. The study receipt records the resulting content digest and the successful issue link. The comparison retains the declared ratings source. Reviewer independence requires separate evidence.
 
+To also reconstruct the issued packet and custody mapping within this verification, supply the exact observations from the manifest and all registered calibration and study arms. The private custodian file must contain the key from the original issuance.
+
+```bash
+--replay-review-source private/observations.json \
+--replay-calibration private/calibration-plan.json private/calibration-transcript.json private/calibration-fit.json \
+--replay-arm private/frozen-plan.json private/frozen-transcript.json
+```
+
+This option verifies the sample, observations and saved claims before replaying the ratings. It needs only the observations for this step. The receipt records a canonical source-check digest and the number of observations loaded in `semantic_review.source_replay`. For a declared provider export, `held_out_cases_loaded` covers observation access in either source or score replay. Compare older packets with the original agreement workflow and retain the applicable evaluator revision.
+
 The receipt records file digests, planned slots and the reported budget or coverage status. Without replay it reads the manifest, supplied report files and optional sampling plan. Keep the original observations, references, captures and ledger under their existing custody controls. Separate verification is required for source authenticity, billing, human review and execution authorization. A consistent receipt can still report incomplete receipt coverage or a budget estimate above the supplied amount.
