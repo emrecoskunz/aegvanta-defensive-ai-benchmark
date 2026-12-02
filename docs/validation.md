@@ -132,6 +132,8 @@ python -m experiments.calibration_stress_capture \
 
 The report counts planned repeats, missing responses and invalid outputs. The fixed and family-excluded cutoffs use only the original capture. Stress requests omit analyst handoffs and the report records any handoff policy on the original capture. Interpret the two evaluations as sensitivity diagnostics across different case sets. The command runs locally and leaves provider origin unverified. It makes no model calls and posts no funding receipts.
 
+Each policy reports separate counts for planned escalation slots with a direct model abstention, a below-cutoff or no-cutoff deferral, a failed acquisition or a malformed response. These counts accompany the operational deferral total. For failures and malformed responses, the report also gives lower and upper rates for correct escalations and false benign closures under hypothetical valid replacement outputs. Rates use all planned escalation slots. A slot can widen the upper bound only if its policy has a cutoff. The bounds hold cutoffs and observed outputs fixed, vary one outcome at a time and do not estimate the likelihood of a missing outcome or a population confidence interval.
+
 ## Escalation-family support in saved calibration captures
 
 Run the analysis with the plan and transcript from the [saved calibration example](offline-transcripts.md#fit-and-verify-a-saved-calibration-cutoff).

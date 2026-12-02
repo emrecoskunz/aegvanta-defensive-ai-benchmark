@@ -6,7 +6,8 @@ from pathlib import Path
 
 from aegvanta_bench.__main__ import write_json
 from aegvanta_bench.dataset import LABELS, digest
-from experiments.calibration_sensitivity import support
+from aegvanta_bench.metrics import rate
+from experiments.calibration_sensitivity import decisions, support
 from experiments.calibration_stress import summarize
 from experiments.capture_calibration import MATCHED_FIELDS, fit_capture
 from experiments.evidence_join_capture import (
@@ -22,6 +23,61 @@ from experiments.offline_transcripts import (
     read_json,
     read_json_bytes,
 )
+
+
+ESCALATION_OUTCOMES = (
+    "correct_escalation",
+    "false_benign_closure",
+    "model_abstention",
+    "below_cutoff_deferral",
+    "no_cutoff_deferral",
+    "acquisition_failed",
+    "invalid_output",
+)
+UNAVAILABLE = ("acquisition_failed", "invalid_output")
+
+
+def escalation_outcomes(rows, cutoffs):
+    """Separate operating outcomes and bound the effect of unavailable decisions."""
+    counts = dict.fromkeys(ESCALATION_OUTCOMES, 0)
+    unavailable_with_cutoff = 0
+    for row in rows:
+        if row["truth"] != LABELS[1]:
+            continue
+        cutoff = cutoffs[row["family"]]
+        if row["acquisition_failed"]:
+            outcome = "acquisition_failed"
+        elif not row["valid"]:
+            outcome = "invalid_output"
+        elif row["prediction"] == LABELS[2]:
+            outcome = "model_abstention"
+        elif cutoff is None:
+            outcome = "no_cutoff_deferral"
+        else:
+            ((_, accepted),) = decisions((row,), cutoff)
+            if not accepted:
+                outcome = "below_cutoff_deferral"
+            elif row["prediction"] == LABELS[1]:
+                outcome = "correct_escalation"
+            else:
+                outcome = "false_benign_closure"
+        counts[outcome] += 1
+        unavailable_with_cutoff += cutoff is not None and outcome in UNAVAILABLE
+    planned = sum(counts.values())
+    return {
+        "planned_escalation_slots": planned,
+        "observed_counts": counts,
+        "unavailable_with_active_cutoff": unavailable_with_cutoff,
+        "hypothetical_valid_replacements_at_fixed_cutoffs": {
+            outcome: {
+                "lower_count": counts[outcome],
+                "upper_count": counts[outcome] + unavailable_with_cutoff,
+                "lower_rate": rate(counts[outcome], planned),
+                "upper_rate": rate(counts[outcome] + unavailable_with_cutoff, planned),
+            }
+            for outcome in ("correct_escalation", "false_benign_closure")
+        },
+    }
 
 
 def replay(controls, calibration, recorded_fit, stress):
@@ -65,6 +121,8 @@ def replay(controls, calibration, recorded_fit, stress):
             "Stress controls and calibration fit use different source families"
         )
     threshold = verified_fit["in_sample"]["threshold"]
+    fixed_cutoffs = dict.fromkeys(families, threshold)
+    excluded_cutoffs = {family: fold["threshold"] for family, fold in folds.items()}
     reference_counts = Counter(row["truth"] for row in rows)
     return {
         "version": 1,
@@ -99,10 +157,12 @@ def replay(controls, calibration, recorded_fit, stress):
         },
         "fixed_original_fit": {
             "threshold": threshold,
-            **summarize(rows, dict.fromkeys(families, threshold)),
+            **summarize(rows, fixed_cutoffs),
+            "escalation_outcomes": escalation_outcomes(rows, fixed_cutoffs),
         },
         "exclude_source_family_from_fit": {
-            **summarize(rows, {f: fold["threshold"] for f, fold in folds.items()}),
+            **summarize(rows, excluded_cutoffs),
+            "escalation_outcomes": escalation_outcomes(rows, excluded_cutoffs),
             "fits": {
                 family: {field: fold[field] for field in ("threshold", "fit_support")}
                 for family, fold in folds.items()

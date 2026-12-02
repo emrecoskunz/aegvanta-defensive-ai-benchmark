@@ -8,10 +8,10 @@ from itertools import permutations
 from pathlib import Path
 from unittest.mock import patch
 
-from aegvanta_bench.dataset import canonical, digest, pilot_cases
+from aegvanta_bench.dataset import LABELS, canonical, digest, pilot_cases
 from aegvanta_bench.providers import Baseline, Mock
 from experiments.calibration_sensitivity import fit_threshold
-from experiments.calibration_stress_capture import replay
+from experiments.calibration_stress_capture import escalation_outcomes, replay
 from experiments.capture_calibration import fit_capture
 from experiments.evidence_join_capture import (
     CALIBRATION_STRESS,
@@ -141,6 +141,75 @@ class CalibrationStressCaptureTests(unittest.TestCase):
     def setUpClass(cls):
         cls.controls = load_controls(ROOT, CALIBRATION_STRESS)
 
+    def test_escalation_bounds_preserve_failures_and_closed_cutoffs(self):
+        benign, escalation, abstention = LABELS
+
+        def record(family, prediction, confidence, *, failed=False):
+            return {
+                "truth": escalation,
+                "family": family,
+                "valid": prediction is not None,
+                "prediction": prediction,
+                "confidence": confidence,
+                "acquisition_failed": failed,
+            }
+
+        rows = [
+            record("active", escalation, 0.8),
+            record("active", benign, 0.95),
+            record("active", abstention, 0.95),
+            record("active", benign, 0.7),
+            record("closed", escalation, 0.95),
+            record("active", None, None, failed=True),
+            record("closed", None, None, failed=True),
+            record("active", None, None),
+            record("closed", None, None),
+            dict(record("active", benign, 1.0), truth=benign),
+        ]
+        cutoffs = {"active": 0.8, "closed": None}
+        report = escalation_outcomes(rows, cutoffs)
+        self.assertEqual(report["planned_escalation_slots"], 9)
+        self.assertEqual(report["unavailable_with_active_cutoff"], 2)
+        self.assertEqual(
+            report["observed_counts"],
+            {
+                "correct_escalation": 1,
+                "false_benign_closure": 1,
+                "model_abstention": 1,
+                "below_cutoff_deferral": 1,
+                "no_cutoff_deferral": 1,
+                "acquisition_failed": 2,
+                "invalid_output": 2,
+            },
+        )
+        for outcome in report[
+            "hypothetical_valid_replacements_at_fixed_cutoffs"
+        ].values():
+            self.assertEqual(
+                outcome,
+                {
+                    "lower_count": 1,
+                    "upper_count": 3,
+                    "lower_rate": 1 / 9,
+                    "upper_rate": 3 / 9,
+                },
+            )
+        no_cutoff = escalation_outcomes(rows, dict.fromkeys(cutoffs))
+        self.assertEqual(no_cutoff["unavailable_with_active_cutoff"], 0)
+        self.assertEqual(no_cutoff["observed_counts"]["model_abstention"], 1)
+        self.assertEqual(no_cutoff["observed_counts"]["no_cutoff_deferral"], 4)
+        for outcome in no_cutoff[
+            "hypothetical_valid_replacements_at_fixed_cutoffs"
+        ].values():
+            self.assertEqual(outcome["upper_rate"], 0)
+        no_escalations = escalation_outcomes(rows[-1:], cutoffs)
+        self.assertEqual(no_escalations["planned_escalation_slots"], 0)
+        for outcome in no_escalations[
+            "hypothetical_valid_replacements_at_fixed_cutoffs"
+        ].values():
+            self.assertIsNone(outcome["lower_rate"])
+            self.assertIsNone(outcome["upper_rate"])
+
     def test_balanced_stress_replay_never_fits_on_stress_records(self):
         for provider in ("openai", "anthropic"):
             with self.subTest(provider=provider):
@@ -221,6 +290,20 @@ class CalibrationStressCaptureTests(unittest.TestCase):
                     ],
                     1,
                 )
+                for analysis in (
+                    "fixed_original_fit",
+                    "exclude_source_family_from_fit",
+                ):
+                    outcome = report[analysis]["escalation_outcomes"]
+                    self.assertEqual(outcome["planned_escalation_slots"], 48)
+                    self.assertEqual(
+                        outcome["observed_counts"]["acquisition_failed"], 1
+                    )
+                    self.assertEqual(outcome["observed_counts"]["model_abstention"], 0)
+                    bounds = outcome["hypothetical_valid_replacements_at_fixed_cutoffs"]
+                    self.assertEqual(bounds["correct_escalation"]["lower_count"], 47)
+                    self.assertEqual(bounds["correct_escalation"]["upper_count"], 48)
+                    self.assertEqual(bounds["false_benign_closure"]["upper_count"], 1)
                 self.assertEqual(report["source_kind"], "synthetic_fixture")
                 for fact in (
                     "stress_controls_used_for_fitting",
