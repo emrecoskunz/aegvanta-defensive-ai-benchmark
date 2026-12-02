@@ -18,6 +18,8 @@ The separate [paired development diagnostic](handoff-diagnostic.md) places both 
 
 Version 3 uses accurate floating-point summation for bin mean confidence, top-label Brier score and expected calibration error. The same full-size synthetic captures previously differed in these fields by about `3 × 10⁻¹⁴` across Python 3.10 and 3.12, enough to change score file hashes. Earlier study settings retain their recorded scoring behavior.
 
+The offline pilot runner uses the same summation for its overall, per-variant and repeated-trial metrics. Reports retain the Python version field for provenance. Keep the evaluator revision with prior protocol locks and capture plans because the runtime source change affects their protocol digest.
+
 The calibration fold contains five permitting families and one restricting family. Dropping that one family leaves zero restricting complete cases. Report per-class support, pre-threshold metrics and achieved coverage. The 10% empirical selective-risk rule provides no population error guarantee. The historical 90/90 result measures consistency with a simplified rubric. A real event ID on a compromise assertion still fails semantic entailment. The negative mock fixture exposes this failure.
 
 ## Matched development evidence joins

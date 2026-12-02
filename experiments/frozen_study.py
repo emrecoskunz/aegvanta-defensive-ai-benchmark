@@ -5,12 +5,11 @@ import re
 from collections import defaultdict
 from hashlib import sha256
 from itertools import product
-from math import fsum
 
 from aegvanta_bench.__main__ import write_json
 from aegvanta_bench.dataset import LABELS, Case, allocation, digest
 from aegvanta_bench.evidence import adjudicate
-from aegvanta_bench.metrics import paired_outcomes, rate, summarize
+from aegvanta_bench.metrics import paired_outcomes, stable_calibration_metrics, summarize
 from aegvanta_bench.pilot_audit import read_evidence
 from aegvanta_bench.trials import DEFAULT_DRAWS, DEFAULT_SEED, cluster_intervals
 from experiments.calibration_family_risk import (
@@ -230,30 +229,6 @@ def request_ids(transcript):
         for row in transcript["records"]
         if row["provider_request_id"] is not None
     }
-
-
-def stable_calibration_metrics(rows):
-    metrics = summarize(rows)
-    confidence = [[] for _ in metrics["calibration_bins"]]
-    squared_errors = []
-    for row in rows:
-        if row["valid"]:
-            value = row["confidence"]
-            confidence[min(9, int(value * 10))].append(value)
-            error = value - (row["truth"] == row["prediction"])
-            squared_errors.append(error * error)
-    for bucket, values in zip(metrics["calibration_bins"], confidence, strict=True):
-        bucket["mean_confidence"] = rate(fsum(values), bucket["count"])
-    metrics["top_label_brier"] = rate(fsum(squared_errors), metrics["confidence_n"])
-    metrics["top_label_ece"] = rate(
-        fsum(
-            abs(bucket["mean_confidence"] - bucket["accuracy"]) * bucket["count"]
-            for bucket in metrics["calibration_bins"]
-            if bucket["count"]
-        ),
-        metrics["confidence_n"],
-    )
-    return metrics
 
 
 def score_arm(
