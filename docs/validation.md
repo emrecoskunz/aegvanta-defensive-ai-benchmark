@@ -150,6 +150,18 @@ The fixed exploratory grid contains cutoffs 0.00, 0.50, 0.70, 0.80, 0.90 and 0.9
 
 The command reads only the public calibration partition and reports capture provenance. It leaves the preregistered cutoff rule and study endpoints unchanged. The illustrative 10% bound targets false closures per family and differs from the preregistered empirical selective error per accepted prediction.
 
+### Exact family-block resampling of the fitted cutoff
+
+Run this offline sensitivity check with a saved calibration plan and normalized transcript.
+
+```sh
+python -m experiments.calibration_family_refits --calibration-plan runs/calibration-plan.json --calibration-transcript runs/calibration.json --out runs/calibration-family-refits.json
+```
+
+Each draw samples six families with replacement and retains every variant and repeat of each selected family. The calculation enumerates the 462 distinct family multiplicity vectors and weights each by the number of matching ordered draws. It refits the registered empirical cutoff for each vector. Under this empirical resampling design, 15,625 of 46,656 draws omit the sole original escalation family. The report separates the cutoff distributions with and without escalation support. A null cutoff defers every slot.
+
+The report also applies each refit to escalation slots from the omitted public calibration families and counts draws with any accepted false benign closure. It counts missing and invalid slots in their original family blocks and reports how many families have a valid slot for each label. Draws reuse the same authored families, so these frequencies describe sensitivity to observed family composition. Population uncertainty and independent validation require separate evidence. Keep the published fit and study protocol for the registered experiment.
+
 The machine-readable preview protocol fixes the primary and companion endpoints, interval procedure, candidate model IDs and two distinct study sizes before any real-model run. Versioned prompt text ships in the package. A release timestamp provides public provenance; it does not establish third-party registration. [Protocol](../aegvanta_bench/prereg-v1.json) · [Prompts](../aegvanta_bench/prompts-v1.json)
 
 The runtime protocol digest covers the packaged Python and JSON files. A source change can produce a different digest even when the data integrity manifest and prompt and metric definitions match. Keep the evaluator revision with the freeze and run an existing locked evaluation with its matching revision. The threshold-fit diagnostic lives outside that digest and publishes its own input protocol and data digests.
