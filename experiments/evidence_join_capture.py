@@ -148,7 +148,9 @@ def score_capture(controls, plan, raw, recorded_sha256):
     return scored, transcript, body_ids
 
 
-def replay_handoffs(controls, plan, raw, recorded_sha256, *, acquisition=None):
+def replay_handoffs(
+    controls, plan, raw, recorded_sha256, *, acquisition=None, include_bounds=False
+):
     if plan.get("design") != HANDOFF_DESIGN:
         raise ValueError("Use a handoff crossover capture plan")
     scored, transcript, _ = score_capture(controls, plan, raw, recorded_sha256)
@@ -180,6 +182,7 @@ def replay_handoffs(controls, plan, raw, recorded_sha256, *, acquisition=None):
                     note: [scored[trial, case.case_id] for trial in trials for case in cases]
                     for note, cases in cases_by_note.items()
                 },
+                include_bounds=include_bounds,
             )
             for axis, cases_by_note in by_axis.items()
         },
@@ -502,6 +505,7 @@ def main():
     replay.add_argument("--plan", required=True)
     replay.add_argument("--capture", required=True)
     replay.add_argument("--capture-sha256", required=True)
+    replay.add_argument("--missing-response-bounds", action="store_true")
     schedule_parser = sub.add_parser("schedule")
     schedule_parser.add_argument("--order-seed", type=int, required=True)
     comparison = sub.add_parser("compare")
@@ -553,6 +557,7 @@ def main():
                     read_json_bytes(args.capture),
                     args.capture_sha256,
                     acquisition=acquisition,
+                    include_bounds=args.missing_response_bounds,
                 )
         elif args.command == "schedule":
             result = make_schedule(

@@ -11,6 +11,7 @@ from pathlib import Path
 
 from aegvanta_bench.__main__ import write_json
 from aegvanta_bench.dataset import CONTROL_FIELDS, LABELS, LOGONS, Case, digest
+from aegvanta_bench.metrics import rate
 from aegvanta_bench.pilot_audit import STATES, read_evidence
 from aegvanta_bench.providers import PROMPTS
 from aegvanta_bench.run import OFFLINE, evaluate, protocol_hash
@@ -209,10 +210,48 @@ def handoff_slot_counts(rows):
     }
 
 
-def handoff_changes(without_note, with_note):
+def missing_response_bounds(pairs, observed):
+    """Bound hypothetical transitions for every planned pair."""
+    incomplete = [
+        (left, right) for left, right in pairs if not (left["valid"] and right["valid"])
+    ]
+    only_without = sum(left["valid"] for left, _ in incomplete)
+    only_with = sum(right["valid"] for _, right in incomplete)
+    possible = {
+        "decision_changes": len(incomplete),
+        "abstain_to_decisive": sum(
+            (not left["valid"] or not decisive(left))
+            and (not right["valid"] or decisive(right))
+            for left, right in incomplete
+        ),
+        "decisive_to_abstain": sum(
+            (not left["valid"] or decisive(left))
+            and (not right["valid"] or not decisive(right))
+            for left, right in incomplete
+        ),
+    }
+    return {
+        "method": "unconstrained_invalid_labels",
+        "planned_pairs": len(pairs),
+        "only_without_note_valid": only_without,
+        "only_with_note_valid": only_with,
+        "neither_valid": len(incomplete) - only_without - only_with,
+        "endpoints": {
+            name: {
+                "minimum_count": observed[name],
+                "maximum_count": observed[name] + additional,
+                "minimum_rate": rate(observed[name], len(pairs)),
+                "maximum_rate": rate(observed[name] + additional, len(pairs)),
+            }
+            for name, additional in possible.items()
+        },
+    }
+
+
+def handoff_changes(without_note, with_note, *, include_bounds=False):
     pairs = list(zip(without_note, with_note, strict=True))
     valid = [(left, right) for left, right in pairs if left["valid"] and right["valid"]]
-    return {
+    changes = {
         "planned_pairs": len(pairs),
         "valid_in_both": len(valid),
         "validity_changes": sum(left["valid"] != right["valid"] for left, right in pairs),
@@ -220,6 +259,9 @@ def handoff_changes(without_note, with_note):
         "abstain_to_decisive": sum(not decisive(left) and decisive(right) for left, right in valid),
         "decisive_to_abstain": sum(decisive(left) and not decisive(right) for left, right in valid),
     }
+    if include_bounds:
+        changes["missing_response_bounds"] = missing_response_bounds(pairs, changes)
+    return changes
 
 
 def crossover_summary(cases, fixture, condition):
@@ -230,7 +272,7 @@ def crossover_summary(cases, fixture, condition):
     )
 
 
-def summarize_handoffs(treatments, responses):
+def summarize_handoffs(treatments, responses, *, include_bounds=False):
     rows = {}
     for note, evaluated in responses.items():
         groups = {label: [] for label in LABELS}
@@ -246,7 +288,9 @@ def summarize_handoffs(treatments, responses):
         },
         "paired_against_absent_by_reference": {
             note: {
-                label: handoff_changes(rows["absent"][label], group)
+                label: handoff_changes(
+                    rows["absent"][label], group, include_bounds=include_bounds
+                )
                 for label, group in groups.items()
             }
             for note, groups in rows.items()

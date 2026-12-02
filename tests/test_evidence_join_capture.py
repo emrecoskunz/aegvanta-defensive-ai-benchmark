@@ -136,11 +136,34 @@ class EvidenceJoinCaptureTests(unittest.TestCase):
                 order = schedule, digest(schedule), journal
                 with patch("socket.socket", side_effect=AssertionError("Network accessed")):
                     report = replay_handoffs(controls, *sealed_capture)
-                    checked = replay_handoffs(controls, *sealed_capture, acquisition=order)
+                    checked = replay_handoffs(
+                        controls, *sealed_capture, acquisition=order, include_bounds=True
+                    )
                 order_check = checked.pop("acquisition_order")
                 self.assertEqual(order_check["verified_slots"], 1728)
                 self.assertEqual(order_check["journal_sha256"], digest(journal))
                 self.assertFalse(order_check["journal_timestamps_authenticated"])
+                checked_axes = checked["handoff_crossover_by_join_axis"]
+                for axis, axis_report in checked_axes.items():
+                    by_note = axis_report["paired_against_absent_by_reference"]
+                    for note, by_reference in by_note.items():
+                        for reference, pair in by_reference.items():
+                            bounds = pair.pop("missing_response_bounds")
+                            missing = (
+                                axis == affected.variant
+                                and note == "suspected_unauthorized"
+                                and reference == affected.label
+                            )
+                            self.assertEqual(bounds["only_without_note_valid"], missing)
+                            self.assertEqual(
+                                bounds["endpoints"]["decision_changes"]["maximum_count"], missing
+                            )
+                            self.assertEqual(
+                                bounds["endpoints"]["abstain_to_decisive"]["maximum_count"], missing
+                            )
+                            self.assertEqual(
+                                bounds["endpoints"]["decisive_to_abstain"]["maximum_count"], 0
+                            )
                 self.assertEqual(checked, report)
                 self.assertEqual(report["failed_attempts"], 1)
                 self.assertFalse(report["provider_origin_verified"])

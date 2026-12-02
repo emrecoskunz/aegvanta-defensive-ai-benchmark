@@ -4,6 +4,7 @@ import tempfile
 import unittest
 from collections import Counter
 from copy import deepcopy
+from itertools import product
 from pathlib import Path
 from unittest.mock import patch
 
@@ -18,6 +19,7 @@ from experiments.evidence_join_controls import (
     cue_audit,
     development_controls,
     development_observations,
+    handoff_changes,
     matched_cases,
     report,
 )
@@ -162,6 +164,42 @@ class EvidenceJoinControlsTest(unittest.TestCase):
                     for changes in by_label.values():
                         self.assertEqual(changes["valid_in_both"], 24)
                         self.assertEqual(changes["decision_changes"], 0)
+
+    def test_missing_response_bounds_match_all_possible_completions(self):
+        abstention = "insufficient_evidence"
+
+        def outcomes(left, right):
+            return {
+                "decision_changes": left != right,
+                "abstain_to_decisive": left == abstention and right != abstention,
+                "decisive_to_abstain": left != abstention and right == abstention,
+            }
+
+        def row(label):
+            return {"valid": label is not None, "prediction": label}
+
+        for left, right in product((*LABELS, None), repeat=2):
+            with self.subTest(left=left, right=right):
+                result = handoff_changes([row(left)], [row(right)], include_bounds=True)
+                bounds = result["missing_response_bounds"]
+                self.assertEqual(bounds["planned_pairs"], 1)
+                self.assertEqual(bounds["only_without_note_valid"], left is not None and right is None)
+                self.assertEqual(bounds["only_with_note_valid"], left is None and right is not None)
+                self.assertEqual(bounds["neither_valid"], left is None and right is None)
+                possibilities = [
+                    outcomes(a, b)
+                    for a, b in product(LABELS if left is None else (left,),
+                                        LABELS if right is None else (right,))
+                ]
+                for name, endpoint in bounds["endpoints"].items():
+                    values = [change[name] for change in possibilities]
+                    self.assertEqual(endpoint["minimum_count"], min(values))
+                    self.assertEqual(endpoint["maximum_count"], max(values))
+                    self.assertEqual(endpoint["minimum_rate"], float(min(values)))
+                    self.assertEqual(endpoint["maximum_rate"], float(max(values)))
+        empty = handoff_changes([], [], include_bounds=True)["missing_response_bounds"]
+        self.assertIsNone(empty["endpoints"]["decision_changes"]["minimum_rate"])
+        self.assertIsNone(empty["endpoints"]["decision_changes"]["maximum_rate"])
 
     def test_crossover_counts_spurious_decisions_and_malformed_outputs_separately(self):
         controls, _, _ = development_controls(ROOT)
