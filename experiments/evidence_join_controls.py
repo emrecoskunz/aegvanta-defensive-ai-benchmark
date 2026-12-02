@@ -1,7 +1,6 @@
 """Audit development cues and test exact evidence joins on matched controls."""
 
 import argparse
-import json
 from collections import Counter, defaultdict
 from copy import deepcopy
 from dataclasses import replace
@@ -16,10 +15,10 @@ from aegvanta_bench.pilot_audit import STATES, read_evidence
 from aegvanta_bench.providers import PROMPTS
 from aegvanta_bench.run import OFFLINE, evaluate, protocol_hash
 from experiments.frozen_observations import SYNTHETIC_HANDOFFS
+from experiments.offline_transcripts import decode_json
 
 DESIGN = "development_evidence_joins_v1"
 AXES = ("actor", "host", "logon_type", "validity_interval")
-DEVELOPMENT = "data/development.json"
 HANDOFF_DESIGN = "development_handoff_crossover_v1"
 HANDOFFS = {
     "absent": None,
@@ -28,16 +27,24 @@ HANDOFFS = {
 }
 
 
-def development_observations(root):
-    manifest = json.loads((root / "integrity-manifest.json").read_bytes())
-    raw = (root / DEVELOPMENT).read_bytes()
+def public_pilot_rows(root, partition):
+    if partition not in ("development", "calibration"):
+        raise ValueError("Expected a public pilot partition")
+    filename = f"data/{partition}.json"
+    manifest = decode_json((root / "integrity-manifest.json").read_bytes())
+    raw = (root / filename).read_bytes()
     fingerprint = sha256(raw).hexdigest()
-    if fingerprint != manifest["sha256"][DEVELOPMENT]:
-        raise ValueError("Development observation digest mismatch")
-    data = json.loads(raw)
-    if (data["profile"], data["partition"]) != ("pilot", "development"):
-        raise ValueError("Expected the public pilot development observations")
-    return [case["observation"] for case in data["cases"]], fingerprint
+    if fingerprint != manifest["sha256"][filename]:
+        raise ValueError(f"{partition.capitalize()} observation digest mismatch")
+    data = decode_json(raw)
+    if (data["profile"], data["partition"]) != ("pilot", partition):
+        raise ValueError(f"Expected the public pilot {partition} observations")
+    return data["cases"], fingerprint
+
+
+def development_observations(root):
+    cases, fingerprint = public_pilot_rows(root, "development")
+    return [case["observation"] for case in cases], fingerprint
 
 
 def cue_audit(observations, *, include_handoff_labels=False):

@@ -102,6 +102,16 @@ From the source checkout, run `python -m experiments.calibration_sensitivity --p
 
 Escalation recall measures correct accepted escalations among all escalation-required rows. A false benign closure is an accepted benign decision on such a row. A deferral includes invalid responses, explicit abstentions and below-threshold decisions. Record these outcomes separately. The cross-fitted estimate uses the same small authored pilot and provides a sensitivity check of threshold selection. It cannot certify population-level risk or substitute for the independent final test.
 
+### Balanced stress cases from the calibration families
+
+```sh
+python -m experiments.calibration_stress --provider baseline --out runs/calibration-stress.json
+```
+
+This offline diagnostic verifies the public calibration export against its digest and reconstructs its 18 original records. The original fit contains two escalation-required cases from one source family. The stress suite varies each of the four evidence joins within every complete template. It contains 72 cases and 24 escalation-required cases, all derived from the same six source families.
+
+Apply the threshold fitted on the original rows to these controls. The report also fits six thresholds on the original rows, each time excluding the source family of the controls it will score. All cutoffs use the original label distribution. The constructed set changes the evaluation distribution for this sensitivity check. Its 24 escalation cases provide controlled counterexamples and do not increase the independent sample size. The diagnostic does not change the registered cutoff or provide a model performance estimate. Use `--provider mock` for a separate negative fixture.
+
 ## Escalation-family support in saved calibration captures
 
 Run the analysis with the plan and transcript from the [saved calibration example](offline-transcripts.md#fit-and-verify-a-saved-calibration-cutoff).
