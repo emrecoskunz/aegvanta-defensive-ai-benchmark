@@ -3,6 +3,7 @@
 import argparse
 from collections import Counter, defaultdict
 from hashlib import sha256
+from itertools import permutations
 from pathlib import Path
 
 from aegvanta_bench.__main__ import write_json
@@ -41,6 +42,7 @@ from experiments.provider_capture import identifier
 
 PARTITION = "pilot/development/matched_evidence_joins"
 PARTITIONS = {DESIGN: PARTITION, HANDOFF_DESIGN: "pilot/development/handoff_crossover"}
+HANDOFF_ORDER = "handoff_counterbalance_v1"
 SETTINGS = (
     "source_kind",
     "capture_id",
@@ -146,7 +148,7 @@ def score_capture(controls, plan, raw, recorded_sha256):
     return scored, transcript, body_ids
 
 
-def replay_handoffs(controls, plan, raw, recorded_sha256):
+def replay_handoffs(controls, plan, raw, recorded_sha256, *, acquisition=None):
     if plan.get("design") != HANDOFF_DESIGN:
         raise ValueError("Use a handoff crossover capture plan")
     scored, transcript, _ = score_capture(controls, plan, raw, recorded_sha256)
@@ -156,7 +158,7 @@ def replay_handoffs(controls, plan, raw, recorded_sha256):
         note = note_names[case.observation["unverified_handoff"]]
         by_axis[case.variant][note].append(case)
     trials = range(1, plan["repeats"] + 1)
-    return {
+    report = {
         "version": 1,
         "analysis": "exploratory_saved_handoff_crossover",
         **{
@@ -181,6 +183,101 @@ def replay_handoffs(controls, plan, raw, recorded_sha256):
             )
             for axis, cases_by_note in by_axis.items()
         },
+    }
+    if acquisition is not None:
+        report["acquisition_order"] = check_handoff_order(
+            controls, plan, transcript, acquisition
+        )
+    return report
+
+
+def handoff_schedule(controls, plan, order_seed):
+    if plan.get("design") != HANDOFF_DESIGN:
+        raise ValueError("Use a handoff crossover capture plan")
+    if type(order_seed) is not int or not 0 <= order_seed < 2**64:
+        raise ValueError("Order seed must be an unsigned 64-bit integer")
+    verify_plan(controls, plan)
+    note_names = {value: name for name, value in HANDOFFS.items()}
+    strata = defaultdict(lambda: defaultdict(dict))
+    for case in controls[0]:
+        note = note_names[case.observation["unverified_handoff"]]
+        strata[case.variant, case.label][case.family][note] = case.case_id
+
+    orders = list(permutations(HANDOFFS))
+    groups = {}
+    for (axis, label), families in strata.items():
+        if len(families) % len(orders):
+            raise ValueError("Handoff strata must support exact counterbalancing")
+        ranked = sorted(
+            families,
+            key=lambda family: digest(HANDOFF_ORDER, order_seed, axis, label, family),
+        )
+        for index, family in enumerate(ranked):
+            cases = families[family]
+            if cases.keys() != HANDOFFS.keys():
+                raise ValueError("Each handoff group must include every treatment")
+            groups[axis, label, family] = cases, orders[index % len(orders)]
+
+    slots = []
+    for trial in range(1, plan["repeats"] + 1):
+        group_order = sorted(
+            groups,
+            key=lambda group: digest(HANDOFF_ORDER, order_seed, "group", trial, group),
+        )
+        for group in group_order:
+            cases, order = groups[group]
+            offset = (trial - 1) % len(order)
+            for note in order[offset:] + order[:offset]:
+                case_id = cases[note]
+                slots.append(
+                    {
+                        "sequence": len(slots) + 1,
+                        "condition": plan["condition"],
+                        "trial": trial,
+                        "case_id": case_id,
+                        "request_sha256": plan["requests"][case_id],
+                        "handoff": note,
+                    }
+                )
+    return {
+        "version": 1,
+        "method": HANDOFF_ORDER,
+        "design": HANDOFF_DESIGN,
+        "partition": plan["partition"],
+        "order_seed": order_seed,
+        "plan_sha256": digest(plan),
+        "slots": slots,
+    }
+
+
+def check_handoff_order(controls, plan, transcript, acquisition):
+    schedule, recorded_sha256, journal = acquisition
+    if digest(schedule) != recorded_sha256:
+        raise ValueError("Schedule differs from the recorded digest")
+    rebuilt = handoff_schedule(controls, plan, schedule["order_seed"])
+    if digest(rebuilt) != recorded_sha256:
+        raise ValueError("Schedule differs from the handoff plan and order seed")
+    attempts = {
+        (plan["condition"], row["trial"], row["case_id"]): row
+        for row in transcript["records"]
+    }
+    audit_journal(rebuilt, journal, attempts)
+    by_id = {case.case_id: case for case in controls[0]}
+    counts = defaultdict(lambda: defaultdict(lambda: defaultdict(Counter)))
+    slots = rebuilt["slots"]
+    width = len(HANDOFFS)
+    for i in range(0, len(slots), width):
+        first = slots[i]
+        case = by_id[first["case_id"]]
+        order = " ".join(slot["handoff"] for slot in slots[i : i + width])
+        counts[str(first["trial"])][case.variant][case.label][order] += 1
+    return {
+        "method": rebuilt["method"],
+        "schedule_sha256": recorded_sha256,
+        "journal_sha256": digest(journal),
+        "verified_slots": len(slots),
+        "permutation_counts_by_trial_axis_and_reference": counts,
+        "journal_timestamps_authenticated": False,
     }
 
 
@@ -398,6 +495,9 @@ def main():
     plan_parser.add_argument("--handoff-crossover", action="store_true")
     requests_parser = sub.add_parser("requests")
     requests_parser.add_argument("--plan", required=True)
+    handoff_order_parser = sub.add_parser("handoff-schedule")
+    handoff_order_parser.add_argument("--plan", required=True)
+    handoff_order_parser.add_argument("--order-seed", type=int, required=True)
     replay = sub.add_parser("handoff-replay")
     replay.add_argument("--plan", required=True)
     replay.add_argument("--capture", required=True)
@@ -410,14 +510,27 @@ def main():
         comparison.add_argument(
             "--" + name, nargs=3, required=True, metavar=("PLAN", "CAPTURE", "SHA256")
         )
-    comparison.add_argument("--schedule", nargs=2, metavar=("FILE", "DIGEST"))
-    comparison.add_argument("--journal")
-    for command in (plan_parser, requests_parser, replay, schedule_parser, comparison):
+    for command in (comparison, replay):
+        command.add_argument("--schedule", nargs=2, metavar=("FILE", "DIGEST"))
+        command.add_argument("--journal")
+    for command in (
+        plan_parser,
+        requests_parser,
+        handoff_order_parser,
+        replay,
+        schedule_parser,
+        comparison,
+    ):
         command.add_argument("--out", required=True)
     args = parser.parse_args()
-    if args.command == "compare" and bool(args.schedule) != bool(args.journal):
-        comparison.error("Supply --schedule and --journal together")
     try:
+        acquisition = None
+        if args.command in ("compare", "handoff-replay"):
+            if bool(args.schedule) != bool(args.journal):
+                parser.error("Supply --schedule and --journal together")
+            if args.schedule:
+                file, checksum = args.schedule
+                acquisition = read_json(file), checksum, read_json(args.journal)
         root = Path(__file__).resolve().parents[1]
         if args.command == "plan":
             design = HANDOFF_DESIGN if args.handoff_crossover else DESIGN
@@ -426,14 +539,20 @@ def main():
                 {key: getattr(args, key) for key in SETTINGS},
                 design=design,
             )
-        elif args.command in ("requests", "handoff-replay"):
+        elif args.command in ("requests", "handoff-schedule", "handoff-replay"):
             plan = read_json(args.plan)
             controls = load_controls(root, plan["design"])
             if args.command == "requests":
                 result = verify_plan(controls, plan)
+            elif args.command == "handoff-schedule":
+                result = handoff_schedule(controls, plan, args.order_seed)
             else:
                 result = replay_handoffs(
-                    controls, plan, read_json_bytes(args.capture), args.capture_sha256
+                    controls,
+                    plan,
+                    read_json_bytes(args.capture),
+                    args.capture_sha256,
+                    acquisition=acquisition,
                 )
         elif args.command == "schedule":
             result = make_schedule(
@@ -447,13 +566,9 @@ def main():
                 (read_json(plan), read_json_bytes(raw), checksum)
                 for plan, raw, checksum in (args.standard, args.grounded)
             ]
-            acquisition = None
-            if args.schedule:
-                file, checksum = args.schedule
-                acquisition = read_json(file), checksum, read_json(args.journal)
             result = compare(load_controls(root), *arms, acquisition=acquisition)
         write_json(args.out, result)
-        if args.command == "schedule":
+        if args.command in ("schedule", "handoff-schedule"):
             print(digest(result))
     except (ValueError, KeyError, TypeError, OSError, RecursionError) as error:
         parser.exit(2, f"{parser.prog}: {error}")

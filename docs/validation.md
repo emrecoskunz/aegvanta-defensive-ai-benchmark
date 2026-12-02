@@ -79,15 +79,20 @@ The optional report applies no note and each of the two note texts to every matc
 
 Counts are shown for each reference label and treatment. Each note is paired with the same evidence without a note. Decision changes require valid responses in both treatments. The report counts changed validity and both directions of abstention transitions separately. For an insufficient-evidence reference, a transition from abstention to a decisive prediction is an unsupported closure or escalation under this rubric. Interpret agreement alongside correctness and claim support. Stable predictions can still be wrong. Use this diagnostic with the offline baseline or mock while preserving the registered study inputs and calibration.
 
-The existing capture tool can also prepare exact adapter requests and replay a saved response file for one prompt condition.
+The existing capture tool can also prepare exact adapter requests, schedule their order, and replay a saved response file for one prompt condition.
 
 ```sh
 python -m experiments.evidence_join_capture plan --source-kind synthetic_fixture --capture-id handoff-grounded --provider openai --model fixture-only --condition grounded --repeats 2 --output-token-cap 256 --handoff-crossover --out runs/handoff-plan.json
 python -m experiments.evidence_join_capture requests --plan runs/handoff-plan.json --out runs/handoff-requests.json
-python -m experiments.evidence_join_capture handoff-replay --plan runs/handoff-plan.json --capture runs/handoff-capture.json --capture-sha256 RECORDED_SHA256 --out runs/handoff-report.json
+python -m experiments.evidence_join_capture handoff-schedule --plan runs/handoff-plan.json --order-seed 604 --out runs/handoff-order.json
+python -m experiments.evidence_join_capture handoff-replay --plan runs/handoff-plan.json --capture runs/handoff-capture.json --capture-sha256 RECORDED_CAPTURE_SHA256 --schedule runs/handoff-order.json RECORDED_ORDER_SHA256 --journal runs/handoff-journal.json --out runs/handoff-report.json
 ```
 
 Use the [saved native capture layout](offline-transcripts.md#import-an-existing-provider-export) with one record per planned case and repeat. Include failed acquisitions and record the exact file digest before replay. The replay rebuilds the public controls and request digests, verifies the file digest, and counts each failed acquisition as an invalid response in its planned cell. Pairing stays within the same reference case and repeat. A capture of 864 positions per repeat still uses 24 source families. These commands run locally and neither collect responses nor verify provider origin. Use separate plans and reports for the two prompt conditions.
+
+Fix the public order seed and record the printed canonical schedule digest before acquisition. Keep each three-treatment group adjacent. Within every join axis and reference label, each of the six treatment orders is assigned to four families per repeat. Each treatment for a group occupies all three positions over three successive repeats. Follow the [version 1 journal format](acquisition-order.md) and copy every slot field, including its `handoff` treatment, into its journal record. Send only the adapter request body to the model. The schedule and journal stay with the operator.
+
+Supply both `--schedule` and `--journal` for acquisition auditing, or omit both for replay without an order audit. Audited replay requires all scheduled attempts, including failures, matching request digests, outcomes and provider request identifiers, and nonoverlapping UTC intervals. The report lists observed journal coverage and the scheduled order counts by repeat, axis and reference label. Local checks cannot authenticate journal timestamps or provider origin. Counterbalancing addresses treatment position within each prompt condition. Comparisons across conditions acquired at different times can still reflect differences in the acquisition window.
 
 ## Threshold-fit sensitivity
 

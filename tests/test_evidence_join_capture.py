@@ -1,8 +1,10 @@
 import json
 import unittest
+from collections import Counter, defaultdict
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
+from itertools import permutations
 from pathlib import Path
 from unittest.mock import patch
 
@@ -12,6 +14,7 @@ from experiments.evidence_join_controls import DESIGN, HANDOFF_DESIGN, HANDOFFS
 from experiments.evidence_join_capture import (
     capture_plan,
     compare,
+    handoff_schedule,
     load_controls,
     make_schedule,
     replay_handoffs,
@@ -82,10 +85,10 @@ def sealed(plan, capture):
     return plan, raw, sha256(raw).hexdigest()
 
 
-def journal_for(schedule, standard, grounded):
+def journal_for(schedule, captures):
     attempts = {
         (condition, row["trial"], row["case_id"]): row
-        for condition, capture in (("standard", standard), ("grounded", grounded))
+        for condition, capture in captures.items()
         for row in capture["records"]
     }
     beginning = datetime(2026, 1, 1, tzinfo=timezone.utc)
@@ -128,8 +131,17 @@ class EvidenceJoinCaptureTests(unittest.TestCase):
                     if row["case_id"] == affected.case_id and row["trial"] == 1
                 )["response"] = None
                 sealed_capture = sealed(plan, fixture)
+                schedule = handoff_schedule(controls, plan, 604)
+                journal = journal_for(schedule, {"grounded": fixture})
+                order = schedule, digest(schedule), journal
                 with patch("socket.socket", side_effect=AssertionError("Network accessed")):
                     report = replay_handoffs(controls, *sealed_capture)
+                    checked = replay_handoffs(controls, *sealed_capture, acquisition=order)
+                order_check = checked.pop("acquisition_order")
+                self.assertEqual(order_check["verified_slots"], 1728)
+                self.assertEqual(order_check["journal_sha256"], digest(journal))
+                self.assertFalse(order_check["journal_timestamps_authenticated"])
+                self.assertEqual(checked, report)
                 self.assertEqual(report["failed_attempts"], 1)
                 self.assertFalse(report["provider_origin_verified"])
                 self.assertEqual(report["api_calls_this_command"], 0)
@@ -148,6 +160,63 @@ class EvidenceJoinCaptureTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "matched evidence-join plans"):
                     make_schedule(controls, plan, plan, 604)
 
+    def test_handoff_order_balances_every_stratum_and_rotates_each_group(self):
+        controls = load_controls(ROOT, HANDOFF_DESIGN)
+        plan, _ = arm(controls, "openai", "grounded", design=HANDOFF_DESIGN)
+        settings = {key: plan[key] for key in (
+            "source_kind", "capture_id", "provider", "model", "condition", "output_token_cap",
+        )}
+        plan, _ = capture_plan(controls, dict(settings, repeats=3), design=HANDOFF_DESIGN)
+        schedule = handoff_schedule(controls, plan, 604)
+        self.assertEqual(schedule, handoff_schedule(controls, plan, 604))
+        self.assertNotEqual(schedule["slots"], handoff_schedule(controls, plan, 605)["slots"])
+        self.assertEqual(schedule["plan_sha256"], digest(plan))
+        slots = schedule["slots"]
+        self.assertEqual(len({(row["trial"], row["case_id"]) for row in slots}), 2592)
+        cases = {case.case_id: case for case in controls[0]}
+        strata = defaultdict(Counter)
+        positions = defaultdict(list)
+        for triple in zip(slots[::3], slots[1::3], slots[2::3], strict=True):
+            first = cases[triple[0]["case_id"]]
+            trial = triple[0]["trial"]
+            order = tuple(slot["handoff"] for slot in triple)
+            strata[trial, first.variant, first.label][order] += 1
+            for index, slot in enumerate(triple):
+                case = cases[slot["case_id"]]
+                self.assertEqual(slot["trial"], trial)
+                self.assertEqual((case.family, case.variant, case.label),
+                                 (first.family, first.variant, first.label))
+                self.assertEqual(case.observation["unverified_handoff"], HANDOFFS[slot["handoff"]])
+                self.assertEqual(slot["request_sha256"], plan["requests"][case.case_id])
+                positions[first.variant, first.label, first.family, slot["handoff"]].append(index)
+        expected = dict.fromkeys(permutations(HANDOFFS), 4)
+        self.assertEqual(len(strata), 36)
+        self.assertTrue(all(counts == expected for counts in strata.values()))
+        self.assertTrue(all(sorted(seen) == [0, 1, 2] for seen in positions.values()))
+
+    def test_handoff_replay_rejects_changed_schedule_and_incomplete_journal(self):
+        controls = load_controls(ROOT, HANDOFF_DESIGN)
+        plan, fixture = arm(controls, "anthropic", "grounded", design=HANDOFF_DESIGN)
+        fixture["records"][0]["response"] = None
+        capture = sealed(plan, fixture)
+        schedule = handoff_schedule(controls, plan, 604)
+        journal = journal_for(schedule, {"grounded": fixture})
+        bad_order = deepcopy(schedule)
+        bad_order["slots"][0]["request_sha256"] = "0" * 64
+        omitted = dict(journal, records=journal["records"][1:])
+        wrong_outcome = deepcopy(journal)
+        next(row for row in wrong_outcome["records"] if row["status"] == "failed")[
+            "status"
+        ] = "response"
+        for order, error in (
+            ((bad_order, digest(schedule), journal), "recorded digest"),
+            ((bad_order, digest(bad_order), journal), "handoff plan and order seed"),
+            ((schedule, digest(schedule), omitted), "including failures"),
+            ((schedule, digest(schedule), wrong_outcome), "outcome differs"),
+        ):
+            with self.subTest(error=error), self.assertRaisesRegex(ValueError, error):
+                replay_handoffs(controls, *capture, acquisition=order)
+
     def test_schedule_and_journal_bind_every_slot_to_the_compared_captures(self):
         left_plan, left_capture = arm(
             self.controls, "anthropic", "standard", "provider_export"
@@ -157,7 +226,7 @@ class EvidenceJoinCaptureTests(unittest.TestCase):
         )
         right_capture["records"][0]["response"] = None
         schedule = make_schedule(self.controls, left_plan, right_plan, 604)
-        journal = journal_for(schedule, left_capture, right_capture)
+        journal = journal_for(schedule, {"standard": left_capture, "grounded": right_capture})
         arms = sealed(left_plan, left_capture), sealed(right_plan, right_capture)
         order = (schedule, digest(schedule), journal)
         checked = compare(self.controls, *arms, acquisition=order)["acquisition_order"]
