@@ -2,7 +2,7 @@
 
 import argparse
 import sys
-from collections import Counter
+from collections import Counter, defaultdict
 from dataclasses import replace
 from hashlib import sha256
 from pathlib import Path
@@ -12,6 +12,7 @@ from aegvanta_bench.__main__ import write_json
 from aegvanta_bench.dataset import LABELS, digest, pilot_cases
 from aegvanta_bench.evidence import adjudicate, parse_prediction
 from aegvanta_bench.metrics import rate
+from aegvanta_bench.trials import DEFAULT_DRAWS, DEFAULT_SEED
 from experiments.development_decision_gate import claim_deferral_reason
 from experiments.offline_transcripts import (
     pilot_request_observations,
@@ -19,6 +20,7 @@ from experiments.offline_transcripts import (
     validate_transcript,
     verify_plan,
 )
+from experiments.paired_comparison import deltas, paired_intervals, summarize_blocks
 
 COUNT_FIELDS = (
     "planned",
@@ -41,6 +43,12 @@ COUNT_FIELDS = (
     "accepted_correct_escalations_after_decision_evidence_check",
     "accepted_false_benign_closures_after_decision_evidence_check",
 )
+DECISION_GATE_POLICIES = ("typed_claim_check", "decision_evidence_check")
+DECISION_GATE_ENDPOINTS = {
+    "coverage": ("accepted", "planned"),
+    "escalation_recall": ("accepted_correct_escalations", "escalation_required"),
+    "false_benign_closure_rate": ("accepted_false_benign_closures", "escalation_required"),
+}
 
 
 def load_guard(path, expected_sha256):
@@ -64,13 +72,47 @@ def load_guard(path, expected_sha256):
     return module
 
 
+def compare_decision_gates(families):
+    blocks = []
+    for family in sorted(families):
+        counts = families[family]
+        blocks.append(
+            {
+                policy: {
+                    endpoint: (counts[f"{numerator}_after_{policy}"], counts[denominator])
+                    for endpoint, (numerator, denominator) in DECISION_GATE_ENDPOINTS.items()
+                }
+                for policy in DECISION_GATE_POLICIES
+            }
+        )
+    endpoints = summarize_blocks(blocks, DECISION_GATE_POLICIES)
+    intervals = paired_intervals(blocks, DECISION_GATE_POLICIES)
+    for endpoint, (_, denominator) in DECISION_GATE_ENDPOINTS.items():
+        supporting = sum(counts[denominator] > 0 for counts in families.values())
+        intervals[endpoint]["supporting_families"] = supporting
+        if supporting < 2:
+            intervals[endpoint]["interval_95"] = None
+    return {
+        "family_count": len(families),
+        "endpoints": endpoints,
+        "delta_direction": "decision_evidence_check_minus_typed_claim_check",
+        "deltas": deltas(endpoints, DECISION_GATE_POLICIES),
+        "intervals": {
+            "method": "paired_family_block_percentile",
+            "seed": DEFAULT_SEED,
+            "draws": DEFAULT_DRAWS,
+            "endpoints": intervals,
+        },
+    }
+
+
 def review_capture(plan, transcript, guard_source, guard_sha256):
     verify_plan(plan)
     outcomes, _, failures = validate_transcript(plan, transcript)
     guard = load_guard(guard_source, guard_sha256)
     scope = guard.ScopeBoundary.from_dict({"allow": ["192.0.2.0/24"], "deny": []})
     policy = guard.AbstentionPolicy()
-    counts = dict.fromkeys(COUNT_FIELDS, 0)
+    families = defaultdict(Counter)
     evidence_deferrals = Counter()
     handoff_policy = plan.get("handoff_policy")
     for trial in range(1, plan["repeats"] + 1):
@@ -80,6 +122,7 @@ def review_capture(plan, transcript, guard_source, guard_sha256):
             case = replace(reference, observation=observations[reference.case_id])
             raw = outcomes[trial, case.case_id]
             row = adjudicate(case, raw)
+            counts = families[case.family]
             counts["planned"] += 1
             counts["escalation_required"] += case.label == LABELS[1]
             if not row["valid"]:
@@ -161,6 +204,9 @@ def review_capture(plan, transcript, guard_source, guard_sha256):
                 counts[
                     "accepted_false_benign_closures_after_decision_evidence_check"
                 ] += decision_supported and closes
+    counts = Counter(dict.fromkeys(COUNT_FIELDS, 0))
+    for family_counts in families.values():
+        counts.update(family_counts)
     return {
         "version": 1,
         "partition": plan["partition"],
@@ -179,8 +225,9 @@ def review_capture(plan, transcript, guard_source, guard_sha256):
             "max_abstention_confidence": policy.max_abstention_confidence,
         },
         "failed_attempts": failures,
-        "counts": counts,
+        "counts": dict(counts),
         "decision_evidence_deferrals_by_reason": dict(sorted(evidence_deferrals.items())),
+        "exploratory_decision_gate_comparison": compare_decision_gates(families),
         "coverage_over_planned_slots": rate(counts["accepted"], counts["planned"]),
         "coverage_after_typed_claim_check": rate(
             counts["accepted_after_typed_claim_check"], counts["planned"]

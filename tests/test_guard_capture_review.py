@@ -1,5 +1,6 @@
 import json
 import unittest
+from collections import Counter
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -9,7 +10,11 @@ from unittest.mock import patch
 from aegvanta_bench.dataset import LABELS, pilot_cases
 from aegvanta_bench.providers import Baseline
 from experiments.frozen_observations import BALANCED_HANDOFF, SYNTHETIC_HANDOFFS
-from experiments.guard_capture_review import load_guard, review_capture
+from experiments.guard_capture_review import (
+    compare_decision_gates,
+    load_guard,
+    review_capture,
+)
 from experiments.offline_transcripts import fixture_transcript, make_plan, pilot_requests
 
 
@@ -83,6 +88,11 @@ class GuardCaptureReviewTests(unittest.TestCase):
         )
         self.assertEqual(result["failed_attempts"], 1)
         self.assertTrue(result["all_auto_action_disabled"])
+        comparison = result["exploratory_decision_gate_comparison"]
+        self.assertEqual(comparison["family_count"], 24)
+        for endpoints in comparison["endpoints"].values():
+            self.assertEqual(endpoints["coverage"]["denominator"], 72)
+            self.assertEqual(endpoints["escalation_recall"]["denominator"], 26)
 
     def test_supported_event_alone_does_not_justify_escalation(self):
         cases = {case.case_id: case for case in pilot_cases("development")}
@@ -193,7 +203,57 @@ class GuardCaptureReviewTests(unittest.TestCase):
                         plan, fixture_transcript(plan), "stub.py", "fixture-only"
                     )
                 self.assertEqual(report["counts"]["reviewed"], 144)
+                comparison = report["exploratory_decision_gate_comparison"]
+                self.assertEqual(comparison["family_count"], 24)
+                coverage = comparison["endpoints"]["decision_evidence_check"]["coverage"]
+                self.assertEqual(coverage["denominator"], 144)
                 if policy is not None:
                     self.assertEqual(report["handoff_policy"], policy)
                 else:
                     self.assertNotIn("handoff_policy", report)
+
+    def test_intervals_keep_family_blocks_and_expose_sparse_denominators(self):
+        families = {
+            "long": Counter(
+                planned=4,
+                escalation_required=2,
+                accepted_after_typed_claim_check=4,
+                accepted_after_decision_evidence_check=3,
+                accepted_correct_escalations_after_typed_claim_check=1,
+                accepted_correct_escalations_after_decision_evidence_check=1,
+                accepted_false_benign_closures_after_typed_claim_check=1,
+            ),
+            "short": Counter(
+                planned=2,
+                accepted_after_typed_claim_check=2,
+                accepted_after_decision_evidence_check=2,
+            ),
+        }
+        report = compare_decision_gates(families)
+        self.assertEqual(
+            report, compare_decision_gates(dict(reversed(families.items())))
+        )
+        self.assertAlmostEqual(report["deltas"]["coverage"], -1 / 6)
+        self.assertEqual(report["deltas"]["escalation_recall"], 0)
+        self.assertEqual(report["deltas"]["false_benign_closure_rate"], -0.5)
+
+        intervals = report["intervals"]["endpoints"]
+        self.assertEqual(intervals["coverage"]["interval_95"], [-0.25, 0.0])
+        self.assertEqual(intervals["coverage"]["defined_draws"], 2000)
+        self.assertEqual(intervals["coverage"]["supporting_families"], 2)
+        sparse = intervals["false_benign_closure_rate"]
+        self.assertEqual(sparse["supporting_families"], 1)
+        self.assertIsNone(sparse["interval_95"])
+        self.assertGreater(sparse["defined_draws"], 0)
+        self.assertLess(sparse["defined_draws"], 2000)
+
+        families["long"]["escalation_required"] = 0
+        families["long"]["accepted_false_benign_closures_after_typed_claim_check"] = 0
+        families["long"]["accepted_correct_escalations_after_typed_claim_check"] = 0
+        families["long"]["accepted_correct_escalations_after_decision_evidence_check"] = 0
+        no_support = compare_decision_gates(families)
+        self.assertIsNone(no_support["deltas"]["false_benign_closure_rate"])
+        self.assertEqual(
+            no_support["intervals"]["endpoints"]["false_benign_closure_rate"],
+            {"supporting_families": 0, "defined_draws": 0, "interval_95": None},
+        )
