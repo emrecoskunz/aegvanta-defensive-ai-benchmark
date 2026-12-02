@@ -91,7 +91,7 @@ The machine-readable preview protocol fixes the primary and companion endpoints,
 
 The runtime protocol digest covers the packaged Python and JSON files. A source change can produce a different digest even when the data integrity manifest and prompt and metric definitions match. Keep the evaluator revision with the freeze and run an existing locked evaluation with its matching revision. The threshold-fit diagnostic lives outside that digest and publishes its own input protocol and data digests.
 
-The release tests run the public pilot contract check. Run `python -m ci.public_pilot_contract` from the source checkout to verify the export fields, case counts and unique case IDs across development and calibration. The check applies these rules to the same bytes it checks against the manifest.
+The release tests run the public pilot contract check. Run `python -m ci.public_pilot_contract` from the source checkout to verify the export fields, case counts and unique case IDs across development and calibration. The check rejects duplicate JSON keys and nonfinite JSON constants in the manifest and exports. It applies the export checks to the same bytes it checks against the manifest.
 
 A coordinator can prepare [blinded typed-claim controls](claim-control-method.md) for a paired human review of reference validity and semantic support.
 

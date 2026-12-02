@@ -9,6 +9,19 @@ from aegvanta_bench.integrity import verify
 PARTITIONS = {"development": 72, "calibration": 18}
 
 
+def decode_release_json(raw):
+    def unique_fields(pairs):
+        fields = dict(pairs)
+        if len(fields) != len(pairs):
+            raise ValueError("Duplicate JSON key")
+        return fields
+
+    def reject_constant(_):
+        raise ValueError("Nonfinite JSON constant")
+
+    return json.loads(raw, object_pairs_hook=unique_fields, parse_constant=reject_constant)
+
+
 def case_ids(document, partition):
     if (
         not isinstance(document, dict)
@@ -39,7 +52,9 @@ def case_ids(document, partition):
 
 
 def verify_public_pilot(root):
-    manifest = verify(root)
+    manifest = decode_release_json((root / "integrity-manifest.json").read_bytes())
+    if manifest != verify(root):
+        raise ValueError("Integrity manifest changed during verification")
     count = manifest.get("study_observations_in_release")
     if type(count) is not int or count != 0:
         raise ValueError("Unexpected release study observation count")
@@ -49,7 +64,7 @@ def verify_public_pilot(root):
         raw = (root / name).read_bytes()
         if sha256(raw).hexdigest() != manifest["sha256"][name]:
             raise ValueError(f"Digest mismatch for {name}")
-        identifiers = case_ids(json.loads(raw), partition)
+        identifiers = case_ids(decode_release_json(raw), partition)
         if seen.intersection(identifiers):
             raise ValueError("Duplicate pilot case ID across partitions")
         seen.update(identifiers)
