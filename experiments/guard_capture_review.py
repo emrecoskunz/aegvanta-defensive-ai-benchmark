@@ -3,6 +3,7 @@
 import argparse
 import sys
 from collections import Counter
+from dataclasses import replace
 from hashlib import sha256
 from pathlib import Path
 from types import ModuleType
@@ -12,7 +13,12 @@ from aegvanta_bench.dataset import LABELS, digest, pilot_cases
 from aegvanta_bench.evidence import adjudicate, parse_prediction
 from aegvanta_bench.metrics import rate
 from experiments.development_decision_gate import claim_deferral_reason
-from experiments.offline_transcripts import read_json, validate_transcript, verify_plan
+from experiments.offline_transcripts import (
+    pilot_request_observations,
+    read_json,
+    validate_transcript,
+    verify_plan,
+)
 
 COUNT_FIELDS = (
     "planned",
@@ -66,9 +72,12 @@ def review_capture(plan, transcript, guard_source, guard_sha256):
     policy = guard.AbstentionPolicy()
     counts = dict.fromkeys(COUNT_FIELDS, 0)
     evidence_deferrals = Counter()
+    handoff_policy = plan.get("handoff_policy")
     for trial in range(1, plan["repeats"] + 1):
         trial_cases = pilot_cases("development")
-        for case in trial_cases:
+        observations = pilot_request_observations(trial_cases, handoff_policy)
+        for reference in trial_cases:
+            case = replace(reference, observation=observations[reference.case_id])
             raw = outcomes[trial, case.case_id]
             row = adjudicate(case, raw)
             counts["planned"] += 1
@@ -158,6 +167,7 @@ def review_capture(plan, transcript, guard_source, guard_sha256):
         "source_kind": plan["source_kind"],
         "condition": plan["condition"],
         "repeats": plan["repeats"],
+        **({"handoff_policy": handoff_policy} if handoff_policy is not None else {}),
         "plan_sha256": digest(plan),
         "transcript_sha256": digest(transcript),
         "guard_source_sha256": guard_sha256,

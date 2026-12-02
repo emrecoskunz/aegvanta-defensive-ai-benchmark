@@ -8,8 +8,9 @@ from unittest.mock import patch
 
 from aegvanta_bench.dataset import LABELS, pilot_cases
 from aegvanta_bench.providers import Baseline
+from experiments.frozen_observations import BALANCED_HANDOFF, SYNTHETIC_HANDOFFS
 from experiments.guard_capture_review import load_guard, review_capture
-from experiments.offline_transcripts import fixture_transcript, make_plan
+from experiments.offline_transcripts import fixture_transcript, make_plan, pilot_requests
 
 
 def stand_in(auto_action=False, mutate=False, mutate_prediction=False):
@@ -135,3 +136,64 @@ class GuardCaptureReviewTests(unittest.TestCase):
                         review_capture(
                             self.plan, self.transcript, "stub.py", "fixture-only"
                         )
+
+    def test_review_uses_the_observation_serialized_in_each_request(self):
+        cases = {case.case_id: case for case in pilot_cases("development")}
+        for provider, policy in (
+            ("openai", BALANCED_HANDOFF),
+            ("anthropic", BALANCED_HANDOFF),
+            ("openai", None),
+        ):
+            with self.subTest(provider=provider, policy=policy):
+                plan = make_plan(
+                    "synthetic_fixture",
+                    "handoff",
+                    provider,
+                    "fixture",
+                    "grounded",
+                    2,
+                    output_token_cap=256,
+                    handoff_policy=policy,
+                )
+                bodies = pilot_requests(plan)["bodies"]
+                expected = {
+                    case_id: json.loads(
+                        body["input"]
+                        if provider == "openai"
+                        else body["messages"][0]["content"]
+                    )["observation"]
+                    for case_id, body in bodies.items()
+                }
+                if policy is not None:
+                    notes = [obs["unverified_handoff"] for obs in expected.values()]
+                    self.assertEqual(
+                        [notes.count(note) for note in SYNTHETIC_HANDOFFS], [12, 12]
+                    )
+                    self.assertTrue(
+                        any(expected[case_id] != case.observation for case_id, case in cases.items())
+                    )
+                guard = stand_in()
+                review = guard.review_prediction
+
+                def compare_review(alert, prediction, scope, **kwargs):
+                    self.assertEqual(kwargs["observation"], expected[alert])
+                    return review(alert, prediction, scope, **kwargs)
+
+                def compare_normalization(case_id, observation):
+                    if observation != expected[case_id]:
+                        self.fail("Guard normalization differed from the verified request")
+                    return case_id
+
+                guard.from_aegvanta_bench_observation = compare_normalization
+                guard.review_prediction = compare_review
+                with patch(
+                    "experiments.guard_capture_review.load_guard", return_value=guard
+                ):
+                    report = review_capture(
+                        plan, fixture_transcript(plan), "stub.py", "fixture-only"
+                    )
+                self.assertEqual(report["counts"]["reviewed"], 144)
+                if policy is not None:
+                    self.assertEqual(report["handoff_policy"], policy)
+                else:
+                    self.assertNotIn("handoff_policy", report)
