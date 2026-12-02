@@ -21,6 +21,7 @@ from experiments.evidence_join_controls import (
     development_observations,
     matched_cases,
 )
+from experiments.pilot_review_form import render
 
 
 def prepare(root):
@@ -86,13 +87,17 @@ def _write_review_bundle(repo, destination):
     write_json(reviewer / "packet.json", packet)
     write_json(reviewer / "blank.json", blank)
     write_json(custody / "key.json", key)
+    packet_bytes = (reviewer / "packet.json").read_bytes()
+    form = render(packet, sha256(packet_bytes).hexdigest())
+    (reviewer / "review.html").write_bytes(form)
     attribution = (repo / "data/ATTRIBUTION.md").read_bytes() + (
         b"\nThis packet contains authored matched controls derived from the public development "
         b"observations. Changed fields include policy joins, identifiers, timestamps and order.\n"
     )
     assets = {
-        "packet.json": (reviewer / "packet.json").read_bytes(),
+        "packet.json": packet_bytes,
         "blank.json": (reviewer / "blank.json").read_bytes(),
+        "review.html": form,
         "REVIEWER-GUIDE.md": (repo / "docs/evidence-join-reviewer.md").read_bytes(),
         "ATTRIBUTION.md": attribution,
         "LICENSE-CC-BY-4.0.txt": (repo / "data/LICENSE.txt").read_bytes(),

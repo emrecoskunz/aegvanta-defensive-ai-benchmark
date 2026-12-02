@@ -1,4 +1,6 @@
+import base64
 import json
+import re
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -13,7 +15,8 @@ from aegvanta_bench.annotation import compare, score
 from aegvanta_bench.dataset import LABELS
 from aegvanta_bench.pilot_audit import read_evidence
 from experiments.evidence_join_controls import AXES
-from experiments.evidence_join_review import issue
+from experiments.evidence_join_review import issue, prepare
+from experiments.pilot_review_form import render
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -43,6 +46,7 @@ class EvidenceJoinReviewTests(unittest.TestCase):
                     {
                         "packet.json",
                         "blank.json",
+                        "review.html",
                         "REVIEWER-GUIDE.md",
                         "ATTRIBUTION.md",
                         "LICENSE-CC-BY-4.0.txt",
@@ -54,8 +58,46 @@ class EvidenceJoinReviewTests(unittest.TestCase):
                         receipt["reviewer_files_sha256"][name],
                         sha256(archive.read(name)).hexdigest(),
                     )
-                packet = json.loads(archive.read("packet.json"))
+                packet_bytes = archive.read("packet.json")
+                packet = json.loads(packet_bytes)
                 blank = json.loads(archive.read("blank.json"))
+                form = archive.read("review.html").decode()
+                self.assertEqual(
+                    form, (root / "reviewer" / "review.html").read_text(encoding="utf-8")
+                )
+                payload = json.loads(
+                    re.search(
+                        r'<script id="review-data" type="application/json">(.*?)</script>',
+                        form,
+                        re.DOTALL,
+                    ).group(1)
+                )
+                self.assertEqual(
+                    payload["packet_sha256"], sha256(packet_bytes).hexdigest()
+                )
+                self.assertEqual(
+                    [case["item"] for case in payload["cases"]],
+                    [row["item"] for row in packet],
+                )
+                self.assertTrue(
+                    all(
+                        set(case) == {"item", "control", "evidence"}
+                        for case in payload["cases"]
+                    )
+                )
+                script = form.split('<script id="review-client">', 1)[1].split(
+                    "</script>", 1
+                )[0]
+                script_hash = base64.b64encode(sha256(script.encode()).digest()).decode()
+                self.assertIn(f"script-src 'sha256-{script_hash}'", form)
+                self.assertIn("default-src 'none'", form)
+                for hidden in (
+                    "source_family",
+                    "required_ids",
+                    "unverified_handoff",
+                    "synthetic-policy",
+                ):
+                    self.assertNotIn(hidden, json.dumps(payload))
             self.assertEqual(len(packet), 24)
             self.assertTrue(all(row["decision"] is None for row in blank))
 
@@ -83,6 +125,12 @@ class EvidenceJoinReviewTests(unittest.TestCase):
             )
             with self.assertRaises(FileExistsError):
                 issue(ROOT, root)
+
+    def test_form_rejects_fields_outside_the_blinded_observation(self):
+        packet, _, _, _ = prepare(ROOT)
+        packet[0]["observation"]["evidence"][0]["private_note"] = "not a blinded field"
+        with self.assertRaisesRegex(ValueError, "Invalid .* evidence fields"):
+            render(packet, "1" * 64)
 
     def test_failed_receipt_write_leaves_no_issued_directory_and_can_retry(self):
         with tempfile.TemporaryDirectory() as temporary:

@@ -1,6 +1,8 @@
 # Review simulated authentication records
 
-For each item, decide whether the records establish that the sign-in was permitted, require escalation under the fictional access policy, or leave the policy outcome unresolved. Use only the supplied observation. Keep item IDs unchanged and complete the blank rating file on your own. Record any prior exposure to these examples separately with the coordinator.
+For each item, decide whether the records establish that the sign-in was permitted, require escalation under the fictional access policy, or leave the policy outcome unresolved. Use only the supplied observation and work on your own. Record any prior exposure to these examples separately with the coordinator.
+
+Extract the reviewer ZIP and open `review.html` in a browser. Choose citations from each case's evidence. Save a private draft to resume later and open it in the same issued form. Once all cases are complete, download `ratings.json` and return it privately. You can also use `packet.json` and complete `blank.json` manually with item IDs unchanged.
 
 1. Locate the successful Windows logon (`4624`). A `4625` is a failed logon.
 2. Find the named control and check whether its actor, host and logon type match the successful sign-in. The sign-in time must be at or after the start of the control window and before its end.

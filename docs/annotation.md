@@ -4,6 +4,12 @@ The review question is whether the supplied records establish permission, establ
 
 The commands that issue review bundles stage the reviewer and custody files together before making the requested directory available. A write failure during staging leaves no issued bundle and can be retried at the same path. On Windows a short retry handles temporary access and sharing errors during the final move. Choose a coordinator-controlled parent directory and distribute only the designated reviewer files after the command succeeds.
 
+An already issued case packet can be opened in a self-contained offline form. Generate it from the original packet and its separately recorded digest, then give the reviewer the form and the applicable guide and licenses. The form contains the blinded observations. The coordinator keeps the original packet for intake. Reviews and drafts remain local until the reviewer returns the completed file privately.
+
+```sh
+python -m experiments.pilot_review_form --packet private/review-01/packet.json --packet-sha256 PACKET_SHA256 --private-directory private/review-form-01
+```
+
 1. Locate the successful Windows logon (4624) and record its actor, host, logon type and time. A 4625 is a failed logon.
 2. Find a control record for the named control, exact actor, host and logon type. Its start time is inclusive and end time exclusive. Permitting states are listed, enrolled, approved, enabled and active respectively for access roster, device enrollment, change ticket, account lifecycle and session grant. Restricting states are excluded, quarantined, revoked, suspended and withdrawn.
 3. Enter benign or escalation_required for an unambiguous matching state. Cite the logon and control IDs. For insufficient_evidence, cite the observed logon and explain the missing or conflicting link. Write a rationale in your own words.
