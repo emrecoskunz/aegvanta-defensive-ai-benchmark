@@ -44,6 +44,14 @@ python -m experiments.study_manifest verify --settings private/openai-settings.j
 
 Verification rebuilds the manifest and prints its digest only after all fields match. Rebuild from the recorded evaluator revision. The manifest binds the actual protocol and companion source digests, while the revision and date fields are operator declarations. The preflight also detects a missing arm, a changed cutoff, an output limit mismatch or repeated provider request IDs. It stores calibration digests and cutoffs without exposing raw responses or request IDs.
 
+Check the evaluator revision directly against local Git objects as a separate step.
+
+```sh
+python -m experiments.study_source_proof --manifest private/openai-manifest.json --out private/openai-source-proof.json
+```
+
+Use the matching evaluator tooling for each historical manifest. The command reads committed runtime files, companion sources and review guides from the exact recorded revision. It verifies the protocol, preregistered metrics, prompt and guide commitments and records the commit tree. It neither executes historical code nor fetches missing objects. The receipt complements the calibration replay. Dates, reviewer independence, data custody and execution authorization require their own evidence.
+
 After verifying each manifest, check that the two records declare distinct study IDs and distinct seed, observation and reference commitments.
 
 ```sh
