@@ -13,7 +13,7 @@ from aegvanta_bench.dataset import CONFIG, canonical, digest, pilot_cases
 from aegvanta_bench.providers import PROMPTS
 from aegvanta_bench.run import protocol_hash
 from experiments.capture_calibration import fit_capture
-from experiments.frozen_observations import BALANCED_HANDOFF
+from experiments.frozen_observations import BALANCED_HANDOFF, normalized_time
 from experiments.offline_transcripts import (
     SOURCE_KINDS,
     object_with_fields,
@@ -253,14 +253,22 @@ def observation_identities(rows):
     return identities
 
 
+def event_content(event):
+    content = {key: value for key, value in event.items() if key != "id"}
+    content["timestamp"] = normalized_time(content["timestamp"])
+    if content["source"] == "wazuh":
+        data = content["data"].copy()
+        for field in ("valid_from", "valid_until"):
+            data[field] = normalized_time(data[field])
+        content["data"] = data
+    return content
+
+
 def observation_contents(rows):
     contents = set()
     for row in rows:
         observation = row["observation"]
-        events = [
-            {key: value for key, value in event.items() if key != "id"}
-            for event in observation["evidence"]
-        ]
+        events = [event_content(event) for event in observation["evidence"]]
         # An unverified handoff and record order do not change the underlying telemetry.
         contents.add(
             digest(observation["control_in_scope"], sorted(events, key=canonical))
@@ -345,6 +353,7 @@ def check_observation_separation(manifests, paths):
         "registered_family_membership_verified": source_kind == "provider_export",
         "observation_identifiers_disjoint": True,
         "disjoint_from_public_pilot_identifiers": True,
+        "observation_content_time_basis": "utc_instant",
         "observation_content_disjoint": not (
             any(pilot_overlap.values()) or between_studies
         ),
@@ -377,12 +386,11 @@ def check_separation(openai, anthropic, *, observation_paths=None):
     first, second = openai["settings"], anthropic["settings"]
     if first["study_id"] == second["study_id"]:
         raise ValueError("Separate provider studies require distinct study IDs")
-    protected = ("seed_commitment_sha256", "observations_sha256", "references_sha256")
-    shared = {first["custody"][key] for key in protected} & {
-        second["custody"][key] for key in protected
-    }
+    shared = set(first["custody"].values()) & set(second["custody"].values())
     if shared:
-        raise ValueError("Provider studies reuse a declared seed or dataset commitment")
+        raise ValueError(
+            "Provider studies reuse a declared seed, dataset, or custodian record commitment"
+        )
     result = {
         "version": 1,
         "purpose": "declared_commitment_separation",

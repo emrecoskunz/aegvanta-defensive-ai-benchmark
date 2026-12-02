@@ -1,6 +1,7 @@
 import json
 import unittest
 from copy import deepcopy
+from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 from itertools import product
 from pathlib import Path
@@ -12,7 +13,12 @@ from experiments.capture_calibration import fit_capture
 from experiments.custodian_export import encode_cases, rehearsal_cases
 from experiments.offline_transcripts import fixture_transcript, make_plan
 from experiments.study_budget import plan_study
-from experiments.study_manifest import build_manifest, check_separation, verify_manifest
+from experiments.study_manifest import (
+    build_manifest,
+    check_separation,
+    observation_contents,
+    verify_manifest,
+)
 
 
 def settings_for(profile, kind="synthetic_fixture"):
@@ -84,6 +90,64 @@ def manifest_for_observations(path, profile, kind="synthetic_fixture"):
 
 
 class ObservationSeparationTests(unittest.TestCase):
+    def test_offset_format_does_not_hide_copied_pilot_or_cross_study_content(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            openai_path, anthropic_path = root / "openai.json", root / "anthropic.json"
+            rehearsal_observations(openai_path, "openai", 180)
+            anthropic = rehearsal_observations(anthropic_path, "anthropic", 120)
+            original = sha256(anthropic_path.read_bytes()).hexdigest()
+            offset = timezone(timedelta(hours=3))
+            for case in anthropic["cases"]:
+                for event in case["observation"]["evidence"]:
+                    event["timestamp"] = datetime.fromisoformat(
+                        event["timestamp"]
+                    ).astimezone(offset).isoformat()
+                    if event["source"] == "wazuh":
+                        data = event["data"]
+                        for field in ("valid_from", "valid_until"):
+                            data[field] = datetime.fromisoformat(
+                                data[field]
+                            ).astimezone(offset).isoformat()
+            anthropic_path.write_bytes(canonical(anthropic))
+            self.assertNotEqual(sha256(anthropic_path.read_bytes()).hexdigest(), original)
+            manifests = (
+                manifest_for_observations(openai_path, "openai"),
+                manifest_for_observations(anthropic_path, "anthropic"),
+            )
+            report = check_separation(
+                *manifests, observation_paths=(openai_path, anthropic_path)
+            )
+            self.assertFalse(report["dataset_disjointness_verified"])
+            self.assertEqual(
+                report["observation_separation"]["observation_content_time_basis"],
+                "utc_instant",
+            )
+            self.assertEqual(
+                report["observation_separation"]["observation_content_overlap_counts"],
+                {
+                    "openai_public_pilot": 48,
+                    "anthropic_public_pilot": 48,
+                    "between_studies": 48,
+                },
+            )
+
+    def test_a_different_validity_instant_remains_different_content(self):
+        observation = next(
+            case.observation for case in pilot_cases("development")
+            if case.variant == "complete"
+        )
+        changed = deepcopy(observation)
+        control = next(
+            event["data"] for event in changed["evidence"] if event["source"] == "wazuh"
+        )
+        through = datetime.fromisoformat(control["valid_until"]) + timedelta(minutes=1)
+        control["valid_until"] = through.isoformat()
+        self.assertNotEqual(
+            observation_contents([{"observation": observation}]),
+            observation_contents([{"observation": changed}]),
+        )
+
     def test_reports_rehearsal_content_reuse_despite_disjoint_identifiers(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)
@@ -322,13 +386,15 @@ class StudyManifestTests(unittest.TestCase):
         )
         separation = check_separation(verified["openai"], verified["anthropic"])
         self.assertFalse(separation["dataset_disjointness_verified"])
-        anthropic = deepcopy(verified["anthropic"])
-        shared = verified["openai"]["settings"]["custody"]["seed_commitment_sha256"]
-        anthropic["settings"]["custody"]["seed_commitment_sha256"] = shared
-        anthropic.pop("manifest_sha256")
-        anthropic["manifest_sha256"] = digest(anthropic)
-        with self.assertRaisesRegex(ValueError, "reuse a declared seed"):
-            check_separation(verified["openai"], anthropic)
+        for field in ("seed_commitment_sha256", "custodian_record_sha256"):
+            with self.subTest(reused_field=field):
+                anthropic = deepcopy(verified["anthropic"])
+                shared = verified["openai"]["settings"]["custody"][field]
+                anthropic["settings"]["custody"][field] = shared
+                anthropic.pop("manifest_sha256")
+                anthropic["manifest_sha256"] = digest(anthropic)
+                with self.assertRaisesRegex(ValueError, "reuse a declared"):
+                    check_separation(verified["openai"], anthropic)
 
     def test_custody_metrics_and_calibration_integrity(self):
         settings = settings_for("openai")
