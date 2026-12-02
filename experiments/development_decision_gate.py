@@ -6,7 +6,9 @@ from collections import Counter, defaultdict
 
 from aegvanta_bench.__main__ import write_json
 from aegvanta_bench.dataset import LABELS, pilot_cases
-from aegvanta_bench.evidence import adjudicate, parse_prediction, supports
+from aegvanta_bench.evidence import (
+    adjudicate, applicable_signal, event_id, parse_prediction, supports,
+)
 from aegvanta_bench.metrics import operating_point, rate
 from aegvanta_bench.trials import DEFAULT_DRAWS, DEFAULT_SEED, percentile_interval
 from experiments.capture_calibration import transfer_capture
@@ -35,8 +37,23 @@ def claim_deferral_reason(prediction, observation):
     predicates = {claim["predicate"] for claim in claims}
     if predicates.issuperset(DECISION_PREDICATES.values()):
         return "conflicting_control_claims"
-    if DECISION_PREDICATES[prediction["decision"]] not in predicates:
+    expected = DECISION_PREDICATES[prediction["decision"]]
+    if expected not in predicates:
         return "missing_decision_claim"
+    opposite = next(value for value in DECISION_PREDICATES.values() if value != expected)
+    events = {event["id"]: event for event in observation["evidence"]}
+    logon_ids = {
+        citation
+        for claim in claims if claim["predicate"] == expected
+        for citation in claim["evidence_ids"] if event_id(events[citation]) == 4624
+    }
+    control = observation["control_in_scope"]
+    if any(
+        applicable_signal(events[logon_id], record, control) == opposite
+        for logon_id in logon_ids
+        for record in events.values()
+    ):
+        return "conflicting_control_evidence"
     return None
 
 

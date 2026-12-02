@@ -19,8 +19,12 @@ python -m experiments.development_decision_gate \
 The confidence-only policy uses the existing cutoff. The second policy also
 requires every typed claim to be supported by its cited records, at least one
 supported control claim matching the selected decision, and no pair of
-opposing control claims in the same output. It uses the model output and
-observations for selection. The development reference decisions and required
+opposing control claims in the same output. It also checks the full observation
+for applicable contrary control evidence for each cited successful logon.
+The opposing record must match the in-scope control, actor, host, logon type,
+and validity interval for that logon. An otherwise supported decisive response
+with conflicting evidence is deferred even if it cites only one side.
+The development reference decisions and required
 evidence IDs enter only when evaluating the selected results. A cutoff that could
 accept no decisive case during calibration still defers all development slots.
 
@@ -33,8 +37,9 @@ and their paired differences are undefined when the applicable denominator is
 zero. The report includes how many draws had defined differences.
 
 This is an exploratory comparison of local review rules. The validation
-shares the benchmark's finite predicate ontology and checks what the model
-cites. Missing context and unmentioned contrary records can remain relevant.
+shares the benchmark's finite predicate ontology. Its conflict check covers
+the selected control and the logons cited by matching control claims.
+Additional incident context can require human review.
 The review policy does not authorize any action. Use the development evidence
 to understand coverage and missed escalations. An apparent improvement in
 these fixtures cannot establish real-model or production safety. Keep the

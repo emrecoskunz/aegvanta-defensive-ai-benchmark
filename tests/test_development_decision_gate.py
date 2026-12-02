@@ -123,6 +123,48 @@ class DevelopmentDecisionGateTests(unittest.TestCase):
             claim_deferral_reason(prediction, observation), "conflicting_control_claims"
         )
 
+    def test_uncited_conflict_defers_only_for_the_cited_logon(self):
+        for verdict in LABELS[:2]:
+            with self.subTest(verdict=verdict):
+                case = next(
+                    case
+                    for case in self.cases.values()
+                    if case.variant == "complete" and case.label == verdict
+                )
+                observation = deepcopy(case.observation)
+                prediction = json.loads(Baseline().predict(observation, "grounded"))
+                win_id, control_id = prediction["claims"][-1]["evidence_ids"]
+                records = {row["id"]: row for row in observation["evidence"]}
+                opposite = deepcopy(records[control_id])
+                opposite["id"] = "E-3333333333333333"
+                control = observation["control_in_scope"]
+                field, permitting, restricting = CONTROL_FIELDS[control]
+                opposite["data"][field] = (
+                    restricting if verdict == LABELS[0] else permitting
+                )
+                observation["evidence"].append(opposite)
+                self.assertTrue(
+                    all(supports(c, observation) for c in prediction["claims"])
+                )
+                for _ in range(2):
+                    self.assertEqual(
+                        claim_deferral_reason(prediction, observation),
+                        "conflicting_control_evidence",
+                    )
+                    observation["evidence"].reverse()
+
+                valid_until = opposite["data"]["valid_until"]
+                opposite["data"]["valid_until"] = records[win_id]["timestamp"]
+                self.assertIsNone(claim_deferral_reason(prediction, observation))
+                opposite["data"]["valid_until"] = valid_until
+
+                unrelated = deepcopy(records[win_id])
+                unrelated["id"] = "E-6666666666666666"
+                unrelated["win"]["system"]["computer"] = "other-host.test"
+                opposite["data"]["host"] = "other-host.test"
+                observation["evidence"].append(unrelated)
+                self.assertIsNone(claim_deferral_reason(prediction, observation))
+
     def test_selection_does_not_use_reference_verdict(self):
         baseline_outputs("calibration", self.cal_transcript)
         original = self.report()
