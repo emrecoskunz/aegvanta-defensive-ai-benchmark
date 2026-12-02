@@ -1,4 +1,6 @@
 import json
+import subprocess
+import sys
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -11,6 +13,32 @@ from aegvanta_bench.run import report
 
 
 class ReleaseTests(unittest.TestCase):
+    def test_dataset_cli_reproduces_published_pilot_exports(self):
+        root = Path(__file__).resolve().parents[1]
+        with TemporaryDirectory() as tmp:
+            for fold in ("development", "calibration"):
+                output = Path(tmp) / f"{fold}.json"
+                subprocess.run(
+                    [
+                        sys.executable, "-m", "aegvanta_bench", "dataset",
+                        "--partition", fold, "--out", str(output),
+                    ],
+                    cwd=root,
+                    check=True,
+                    stdout=subprocess.DEVNULL,
+                )
+                published = json.loads((root / "data" / output.name).read_bytes())
+                exported = json.loads(output.read_bytes())
+                with self.subTest(fold=fold):
+                    for document in (published, exported):
+                        self.assertEqual(set(document), {"profile", "partition", "cases"})
+                        self.assertEqual(document["profile"], "pilot")
+                        self.assertEqual(document["partition"], fold)
+                    self.assertEqual(len(exported["cases"]), len(published["cases"]))
+                    for actual, expected in zip(exported["cases"], published["cases"]):
+                        with self.subTest(case_id=expected["case_id"]):
+                            self.assertEqual(actual, expected)
+
     def test_independent_oracle_and_shortcut(self):
         counts = audit()
         for fold, n in (("development", 72), ("calibration", 18)):
