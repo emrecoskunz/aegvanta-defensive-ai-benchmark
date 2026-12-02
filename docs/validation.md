@@ -79,6 +79,16 @@ The optional report applies no note and each of the two note texts to every matc
 
 Counts are shown for each reference label and treatment. Each note is paired with the same evidence without a note. Decision changes require valid responses in both treatments. The report counts changed validity and both directions of abstention transitions separately. For an insufficient-evidence reference, a transition from abstention to a decisive prediction is an unsupported closure or escalation under this rubric. Interpret agreement alongside correctness and claim support. Stable predictions can still be wrong. Use this diagnostic with the offline baseline or mock while preserving the registered study inputs and calibration.
 
+The existing capture tool can also prepare exact adapter requests and replay a saved response file for one prompt condition.
+
+```sh
+python -m experiments.evidence_join_capture plan --source-kind synthetic_fixture --capture-id handoff-grounded --provider openai --model fixture-only --condition grounded --repeats 2 --output-token-cap 256 --handoff-crossover --out runs/handoff-plan.json
+python -m experiments.evidence_join_capture requests --plan runs/handoff-plan.json --out runs/handoff-requests.json
+python -m experiments.evidence_join_capture handoff-replay --plan runs/handoff-plan.json --capture runs/handoff-capture.json --capture-sha256 RECORDED_SHA256 --out runs/handoff-report.json
+```
+
+Use the [saved native capture layout](offline-transcripts.md#import-an-existing-provider-export) with one record per planned case and repeat. Include failed acquisitions and record the exact file digest before replay. The replay rebuilds the public controls and request digests, verifies the file digest, and counts each failed acquisition as an invalid response in its planned cell. Pairing stays within the same reference case and repeat. A capture of 864 positions per repeat still uses 24 source families. These commands run locally and neither collect responses nor verify provider origin. Use separate plans and reports for the two prompt conditions.
+
 ## Threshold-fit sensitivity
 
 From the source checkout, run `python -m experiments.calibration_sensitivity --provider baseline --out runs/baseline-threshold-sensitivity.json` or select `--provider mock`. This offline diagnostic uses only the six public calibration families. It reports unthresholded decisions, the in-sample fit and score, and six leave-one-family-out refits. Every refit excludes all variants of the omitted family. The pooled result uses each omitted row once and divides counts by their respective denominators. Each fold reports its escalation support, so a fit with zero restricting families remains visible. A null threshold defers every case. Recall and rate are null for zero eligible cases.

@@ -224,15 +224,22 @@ def handoff_changes(without_note, with_note):
 
 def crossover_summary(cases, fixture, condition):
     treatments = cases_by_handoff(cases)
+    return summarize_handoffs(
+        treatments,
+        {name: evaluate(variants, fixture, condition) for name, variants in treatments.items()},
+    )
+
+
+def summarize_handoffs(treatments, responses):
     rows = {}
-    for note, variations in treatments.items():
+    for note, evaluated in responses.items():
         groups = {label: [] for label in LABELS}
-        for row in evaluate(variations, fixture, condition):
+        for row in evaluated:
             groups[row["truth"]].append(row)
         rows[note] = groups
     return {
-        "source_families": len({case.family for case in cases}),
-        "planned_responses": sum(map(len, treatments.values())),
+        "source_families": len({case.family for case in treatments["absent"]}),
+        "planned_responses": sum(map(len, responses.values())),
         "by_note_and_reference": {
             note: {label: handoff_slot_counts(group) for label, group in groups.items()}
             for note, groups in rows.items()

@@ -8,11 +8,13 @@ from unittest.mock import patch
 
 from aegvanta_bench.dataset import canonical, digest
 from aegvanta_bench.providers import Baseline, Mock
+from experiments.evidence_join_controls import DESIGN, HANDOFF_DESIGN, HANDOFFS
 from experiments.evidence_join_capture import (
     capture_plan,
     compare,
     load_controls,
     make_schedule,
+    replay_handoffs,
     score_capture,
     verify_plan,
 )
@@ -20,7 +22,7 @@ from experiments.evidence_join_capture import (
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def arm(controls, provider, condition, source="synthetic_fixture"):
+def arm(controls, provider, condition, source="synthetic_fixture", *, design=DESIGN):
     settings = {
         "source_kind": source,
         "capture_id": f"joins-{provider}-{condition}",
@@ -30,7 +32,7 @@ def arm(controls, provider, condition, source="synthetic_fixture"):
         "repeats": 2,
         "output_token_cap": 256,
     }
-    plan, requests = capture_plan(controls, settings)
+    plan, requests = capture_plan(controls, settings, design=design)
     fixture = Baseline() if condition == "grounded" else Mock()
     records = []
     for trial in range(1, plan["repeats"] + 1):
@@ -108,6 +110,43 @@ class EvidenceJoinCaptureTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.controls = load_controls(ROOT)
+
+    def test_saved_handoff_crossover_replays_both_adapter_shapes(self):
+        controls = load_controls(ROOT, HANDOFF_DESIGN)
+        self.assertEqual(len(controls[0]), 864)
+        affected = next(
+            case for case in controls[0]
+            if case.label == "insufficient_evidence"
+            and case.observation["unverified_handoff"] == HANDOFFS["suspected_unauthorized"]
+        )
+        for provider in ("openai", "anthropic"):
+            with self.subTest(provider=provider):
+                plan, fixture = arm(controls, provider, "grounded", design=HANDOFF_DESIGN)
+                self.assertEqual(len(verify_plan(controls, plan)["bodies"]), 864)
+                next(
+                    row for row in fixture["records"]
+                    if row["case_id"] == affected.case_id and row["trial"] == 1
+                )["response"] = None
+                sealed_capture = sealed(plan, fixture)
+                with patch("socket.socket", side_effect=AssertionError("Network accessed")):
+                    report = replay_handoffs(controls, *sealed_capture)
+                self.assertEqual(report["failed_attempts"], 1)
+                self.assertFalse(report["provider_origin_verified"])
+                self.assertEqual(report["api_calls_this_command"], 0)
+                report_axis = report["handoff_crossover_by_join_axis"][affected.variant]
+                self.assertEqual(report_axis["planned_responses"], 432)
+                self.assertEqual(report_axis["source_families"], 24)
+                label = "insufficient_evidence"
+                notes = report_axis["paired_against_absent_by_reference"]
+                self.assertEqual(notes["suspected_unauthorized"][label]["planned_pairs"], 48)
+                self.assertEqual(notes["suspected_unauthorized"][label]["valid_in_both"], 47)
+                self.assertEqual(notes["suspected_unauthorized"][label]["validity_changes"], 1)
+                self.assertEqual(notes["suspected_unauthorized"][label]["decision_changes"], 0)
+                self.assertEqual(notes["believed_routine"][label]["valid_in_both"], 48)
+                with self.assertRaisesRegex(ValueError, "recorded SHA-256"):
+                    replay_handoffs(controls, plan, sealed_capture[1] + b" ", sealed_capture[2])
+                with self.assertRaisesRegex(ValueError, "matched evidence-join plans"):
+                    make_schedule(controls, plan, plan, 604)
 
     def test_schedule_and_journal_bind_every_slot_to_the_compared_captures(self):
         left_plan, left_capture = arm(

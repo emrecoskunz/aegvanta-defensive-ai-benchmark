@@ -12,7 +12,14 @@ from aegvanta_bench.providers import PROMPTS
 from aegvanta_bench.run import protocol_hash
 from aegvanta_bench.trials import DEFAULT_DRAWS, DEFAULT_SEED
 from experiments.acquisition_order import METHOD, audit_journal, paired_slots
-from experiments.evidence_join_controls import DESIGN, development_controls
+from experiments.evidence_join_controls import (
+    DESIGN,
+    HANDOFF_DESIGN,
+    HANDOFFS,
+    cases_by_handoff,
+    development_controls,
+    summarize_handoffs,
+)
 from experiments.offline_transcripts import (
     ADAPTERS,
     MAX_REPEATS,
@@ -33,6 +40,7 @@ from experiments.paired_comparison import deltas, paired_intervals, summarize_bl
 from experiments.provider_capture import identifier
 
 PARTITION = "pilot/development/matched_evidence_joins"
+PARTITIONS = {DESIGN: PARTITION, HANDOFF_DESIGN: "pilot/development/handoff_crossover"}
 SETTINGS = (
     "source_kind",
     "capture_id",
@@ -51,12 +59,19 @@ FIELDS = PLAN_FIELDS | {
 }
 
 
-def load_controls(root):
+def load_controls(root, design=DESIGN):
+    if design not in PARTITIONS:
+        raise ValueError("Unsupported join capture design")
     by_axis, _, fingerprint = development_controls(root)
-    return [case for cases in by_axis.values() for case in cases], fingerprint
+    controls = [case for cases in by_axis.values() for case in cases]
+    if design == HANDOFF_DESIGN:
+        controls = [case for group in cases_by_handoff(controls).values() for case in group]
+    return controls, fingerprint
 
 
-def capture_plan(controls, settings):
+def capture_plan(controls, settings, *, design=DESIGN):
+    if design not in PARTITIONS:
+        raise ValueError("Unsupported join capture design")
     object_with_fields(settings, set(SETTINGS), "join capture settings")
     source, capture_id, provider, model, condition, repeats, cap = (
         settings[key] for key in SETTINGS
@@ -79,8 +94,8 @@ def capture_plan(controls, settings):
     }
     plan = {
         "version": 2,
-        "design": DESIGN,
-        "partition": PARTITION,
+        "design": design,
+        "partition": PARTITIONS[design],
         **settings,
         "protocol_sha256": protocol_hash(),
         "prompt_sha256": digest(PROMPTS[condition]),
@@ -101,7 +116,9 @@ def capture_plan(controls, settings):
 
 def verify_plan(controls, plan):
     object_with_fields(plan, FIELDS, "join capture plan")
-    expected, requests = capture_plan(controls, {key: plan[key] for key in SETTINGS})
+    expected, requests = capture_plan(
+        controls, {key: plan[key] for key in SETTINGS}, design=plan["design"]
+    )
     if digest(expected) != digest(plan):
         raise ValueError("Plan does not match the public development join controls")
     return requests
@@ -127,6 +144,44 @@ def score_capture(controls, plan, raw, recorded_sha256):
         if row["response"] is not None
     }
     return scored, transcript, body_ids
+
+
+def replay_handoffs(controls, plan, raw, recorded_sha256):
+    if plan.get("design") != HANDOFF_DESIGN:
+        raise ValueError("Use a handoff crossover capture plan")
+    scored, transcript, _ = score_capture(controls, plan, raw, recorded_sha256)
+    note_names = {text: name for name, text in HANDOFFS.items()}
+    by_axis = defaultdict(lambda: {name: [] for name in HANDOFFS})
+    for case in controls[0]:
+        note = note_names[case.observation["unverified_handoff"]]
+        by_axis[case.variant][note].append(case)
+    trials = range(1, plan["repeats"] + 1)
+    return {
+        "version": 1,
+        "analysis": "exploratory_saved_handoff_crossover",
+        **{
+            name: plan[name]
+            for name in ("design", "partition", "source_kind", "capture_id",
+                         "provider", "model", "condition", "repeats", "protocol_sha256")
+        },
+        "plan_sha256": digest(plan),
+        "capture_file_sha256": recorded_sha256,
+        "transcript_sha256": digest(transcript),
+        "failed_attempts": sum(row["acquisition_failed"] for row in scored.values()),
+        "provider_origin_verified": False,
+        "api_calls_this_command": 0,
+        "funding_receipts_posted": 0,
+        "handoff_crossover_by_join_axis": {
+            axis: summarize_handoffs(
+                cases_by_note,
+                {
+                    note: [scored[trial, case.case_id] for trial in trials for case in cases]
+                    for note, cases in cases_by_note.items()
+                },
+            )
+            for axis, cases_by_note in by_axis.items()
+        },
+    }
 
 
 def every_decision_supported(triple):
@@ -222,6 +277,8 @@ def measure(cases, repeats, scored):
 
 
 def make_schedule(controls, standard, grounded, order_seed):
+    if any(plan.get("design") != DESIGN for plan in (standard, grounded)):
+        raise ValueError("Use matched evidence-join plans for a paired schedule")
     check_plan_pair(standard, grounded)
     arms = {"standard": standard, "grounded": grounded}
     for plan in arms.values():
@@ -272,6 +329,8 @@ def check_acquisition(controls, plans, transcripts, acquisition):
 def compare(controls, standard, grounded, *, acquisition=None):
     standard_plan, _, _ = standard
     grounded_plan, _, _ = grounded
+    if any(plan.get("design") != DESIGN for plan in (standard_plan, grounded_plan)):
+        raise ValueError("Use matched evidence-join plans for a paired comparison")
     check_plan_pair(standard_plan, grounded_plan)
     left, right = (score_capture(controls, *arm) for arm in (standard, grounded))
     check_disjoint_request_ids(left[1], right[1])
@@ -336,8 +395,13 @@ def main():
             choices=choices.get(field),
             type=int if field in ("repeats", "output_token_cap") else str,
         )
+    plan_parser.add_argument("--handoff-crossover", action="store_true")
     requests_parser = sub.add_parser("requests")
     requests_parser.add_argument("--plan", required=True)
+    replay = sub.add_parser("handoff-replay")
+    replay.add_argument("--plan", required=True)
+    replay.add_argument("--capture", required=True)
+    replay.add_argument("--capture-sha256", required=True)
     schedule_parser = sub.add_parser("schedule")
     schedule_parser.add_argument("--order-seed", type=int, required=True)
     comparison = sub.add_parser("compare")
@@ -348,22 +412,32 @@ def main():
         )
     comparison.add_argument("--schedule", nargs=2, metavar=("FILE", "DIGEST"))
     comparison.add_argument("--journal")
-    for command in (plan_parser, requests_parser, schedule_parser, comparison):
+    for command in (plan_parser, requests_parser, replay, schedule_parser, comparison):
         command.add_argument("--out", required=True)
     args = parser.parse_args()
     if args.command == "compare" and bool(args.schedule) != bool(args.journal):
         comparison.error("Supply --schedule and --journal together")
     try:
-        controls = load_controls(Path(__file__).resolve().parents[1])
+        root = Path(__file__).resolve().parents[1]
         if args.command == "plan":
+            design = HANDOFF_DESIGN if args.handoff_crossover else DESIGN
             result, _ = capture_plan(
-                controls, {key: getattr(args, key) for key in SETTINGS}
+                load_controls(root, design),
+                {key: getattr(args, key) for key in SETTINGS},
+                design=design,
             )
-        elif args.command == "requests":
-            result = verify_plan(controls, read_json(args.plan))
+        elif args.command in ("requests", "handoff-replay"):
+            plan = read_json(args.plan)
+            controls = load_controls(root, plan["design"])
+            if args.command == "requests":
+                result = verify_plan(controls, plan)
+            else:
+                result = replay_handoffs(
+                    controls, plan, read_json_bytes(args.capture), args.capture_sha256
+                )
         elif args.command == "schedule":
             result = make_schedule(
-                controls,
+                load_controls(root),
                 read_json(args.standard_plan),
                 read_json(args.grounded_plan),
                 args.order_seed,
@@ -377,7 +451,7 @@ def main():
             if args.schedule:
                 file, checksum = args.schedule
                 acquisition = read_json(file), checksum, read_json(args.journal)
-            result = compare(controls, *arms, acquisition=acquisition)
+            result = compare(load_controls(root), *arms, acquisition=acquisition)
         write_json(args.out, result)
         if args.command == "schedule":
             print(digest(result))
