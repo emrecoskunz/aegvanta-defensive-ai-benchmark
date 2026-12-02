@@ -1,10 +1,14 @@
 import json
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
 from pathlib import Path
+from threading import Barrier
+from unittest.mock import patch
 from zipfile import ZipFile
 
+from aegvanta_bench.__main__ import write_json
 from aegvanta_bench.annotation import compare, score
 from aegvanta_bench.dataset import LABELS
 from aegvanta_bench.pilot_audit import read_evidence
@@ -79,3 +83,76 @@ class EvidenceJoinReviewTests(unittest.TestCase):
             )
             with self.assertRaises(FileExistsError):
                 issue(ROOT, root)
+
+    def test_failed_receipt_write_leaves_no_issued_directory_and_can_retry(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            parent = Path(temporary)
+            target = parent / "review"
+
+            def fail_receipt(path, content):
+                if path.name == "issuance.json":
+                    raise OSError("fixture receipt write failed")
+                write_json(path, content)
+
+            with patch("experiments.evidence_join_review.write_json", fail_receipt):
+                with self.assertRaisesRegex(OSError, "fixture receipt write failed"):
+                    issue(ROOT, target)
+
+            self.assertFalse(target.exists())
+            self.assertEqual(list(parent.iterdir()), [])
+            kit = issue(ROOT, target)
+            receipt = json.loads((target / "custody" / "issuance.json").read_bytes())
+            self.assertEqual(kit, target / "reviewer-kit.zip")
+            self.assertEqual(
+                receipt["reviewer_kit_sha256"], sha256(kit.read_bytes()).hexdigest()
+            )
+
+    def test_destination_created_during_preparation_keeps_existing_content(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            parent = Path(temporary)
+            target = parent / "review"
+            sentinel = target / "existing.txt"
+
+            def write_and_create_target(path, content):
+                write_json(path, content)
+                if path.name == "issuance.json":
+                    target.mkdir()
+                    sentinel.write_text("issued elsewhere", encoding="utf-8")
+
+            with patch("experiments.evidence_join_review.write_json", write_and_create_target):
+                with self.assertRaises(FileExistsError):
+                    issue(ROOT, target)
+
+            self.assertEqual(sentinel.read_text(encoding="utf-8"), "issued elsewhere")
+            self.assertEqual(list(target.iterdir()), [sentinel])
+            self.assertEqual(list(parent.iterdir()), [target])
+
+    def test_concurrent_issuance_keeps_one_complete_bundle(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            parent = Path(temporary)
+            target = parent / "review"
+            ready = Barrier(2, timeout=10)
+
+            def sync_receipts(path, content):
+                write_json(path, content)
+                if path.name == "issuance.json":
+                    ready.wait()
+
+            def attempt():
+                try:
+                    return issue(ROOT, target)
+                except FileExistsError:
+                    return None
+
+            with patch("experiments.evidence_join_review.write_json", sync_receipts):
+                with ThreadPoolExecutor(max_workers=2) as executor:
+                    futures = [executor.submit(attempt) for _ in range(2)]
+                    results = [future.result() for future in futures]
+
+            kit = target / "reviewer-kit.zip"
+            self.assertCountEqual(results, [kit, None])
+            self.assertEqual(list(parent.iterdir()), [target])
+            receipt = json.loads((target / "custody" / "issuance.json").read_bytes())
+            self.assertEqual(
+                receipt["reviewer_kit_sha256"], sha256(kit.read_bytes()).hexdigest()
+            )

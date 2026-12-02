@@ -42,6 +42,8 @@ python -m experiments.evidence_join_review --private-directory private/join-revi
 
 The issuer randomly assigns each of the 24 source families to one review item, with two items per join axis and expected decision combination. The reviewer kit remaps event and principal identifiers, shifts timestamps and shuffles record order. It excludes the join axes, decisions, source-family mappings, and expected citations. Distribute only the issued ZIP to each authorized reviewer. Keep the issuance receipt and key private. Compare and score returned files with the existing [case-level annotation tools](annotation.md#paired-agreement-and-adjudication), using the packet digest in the receipt. Document prior exposure and reviewer independence separately. Publicly described source patterns can still be recognized. Record a [third blinded assessment](case-review-receipt.md#third-blinded-assessment) to preserve structured disagreements, unresolved items and the original ratings.
 
+The issuer prepares the ZIP, key, and receipt together in a temporary directory under the configured destination's parent. The complete bundle appears at the destination once preparation succeeds. A write failure during preparation can be retried at the same path. Use the final path printed by the command for distribution.
+
 ### Compare saved responses on the matched controls
 
 The same controls support a separate offline contrast of two saved conditions for one model. Build and record distinct plans before acquisition. A complete pair accounts for 576 request slots per repeat across both arms, irrespective of whether any results are available. This example prepares synthetic requests and runs no acquisition.

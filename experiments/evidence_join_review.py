@@ -5,10 +5,13 @@ import hmac
 import secrets
 from collections import Counter
 from datetime import timedelta
+from errno import ENOTEMPTY
 from functools import partial
 from hashlib import sha256
 from itertools import product
+from os.path import lexists
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from aegvanta_bench.__main__ import write_json
@@ -79,7 +82,7 @@ def prepare(root):
     return packet, blank, key, development_hash
 
 
-def issue(repo, destination):
+def _write_review_bundle(repo, destination):
     packet, blank, key, development_hash = prepare(repo)
     destination.mkdir(parents=True, exist_ok=False)
     reviewer = destination / "reviewer"
@@ -126,6 +129,25 @@ def issue(repo, destination):
         },
     )
     return archive_file
+
+
+def issue(repo, destination):
+    destination = Path(destination)
+    if lexists(destination):
+        raise FileExistsError(str(destination))
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(prefix=".review-", dir=destination.parent) as temporary:
+        staged = Path(temporary) / "bundle"
+        archive = _write_review_bundle(repo, staged)
+        if lexists(destination):
+            raise FileExistsError(str(destination))
+        try:
+            staged.rename(destination)
+        except OSError as error:
+            if error.errno == ENOTEMPTY:
+                raise FileExistsError(str(destination)) from error
+            raise
+    return destination / archive.name
 
 
 def main():
