@@ -81,6 +81,7 @@ COMPANION_SOURCES = (
     "pilot_review_form.py",
     "provider_capture.py",
     "request_budget.py",
+    "request_projection_audit.py",
     "review_intervals.py",
     "study_budget.py",
     "study_evidence.py",

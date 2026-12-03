@@ -21,6 +21,7 @@ from experiments.offline_transcripts import (
     read_json_bytes,
     request_body,
 )
+from experiments.request_projection_audit import audit_distractor_projection
 from experiments.study_manifest import verify_manifest
 
 METHOD = "paired_family_and_model_counterbalance_v1"
@@ -129,6 +130,7 @@ def requests_for(schedule, cohort):
 def prepare(manifest, cohort, plans, calibration, order_seed, destination):
     schedule = make_schedule(manifest, cohort, plans, calibration, order_seed)
     payload = requests_for(schedule, cohort)
+    projection = audit_distractor_projection(schedule, cohort, payload)
     output = Path(destination)
     output.mkdir(mode=0o700, exist_ok=False)
     requests_path = output / "requests.json"
@@ -141,6 +143,7 @@ def prepare(manifest, cohort, plans, calibration, order_seed, destination):
         "requests_sha256": sha256(requests_path.read_bytes()).hexdigest(),
         "scheduled_slots": len(schedule["slots"]),
         "distinct_bodies": len(payload["bodies"]),
+        **projection,
         "execution_authorized": False,
         "api_calls_this_command": 0,
     }
@@ -188,8 +191,10 @@ def audit(
     if sha256(requests_raw).hexdigest() != requests_sha256:
         raise ValueError("Request file differs from its recorded SHA-256")
     payload = requests_for(rebuilt, cohort)
-    if digest(decode_json(requests_raw)) != digest(payload):
+    recorded = decode_json(requests_raw)
+    if digest(recorded) != digest(payload):
         raise ValueError("Request file differs from the scheduled adapter bodies")
+    projection = audit_distractor_projection(rebuilt, cohort, recorded)
 
     attempts = {}
     failed = 0
@@ -219,6 +224,7 @@ def audit(
         "verified_slots": len(rebuilt["slots"]),
         "failed_attempts": failed,
         "distinct_bodies": len(payload["bodies"]),
+        **projection,
         **summarize_order(rebuilt, model_count),
         "provider_origin_verified": False,
         "journal_timestamps_authenticated": False,

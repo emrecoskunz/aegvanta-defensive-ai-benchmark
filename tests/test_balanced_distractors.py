@@ -2,6 +2,8 @@ import json
 import unittest
 from copy import deepcopy
 from hashlib import sha256
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from aegvanta_bench.dataset import CONTROL_FIELDS, canonical, digest, pilot_cases
@@ -9,7 +11,7 @@ from aegvanta_bench.evidence import adjudicate
 from aegvanta_bench.pilot_audit import read_evidence
 from experiments.claim_review import build_claim_packet
 from experiments.distractor_polarity import polarity_pairs
-from experiments.frozen_acquisition import make_schedule, requests_for
+from experiments.frozen_acquisition import audit, make_schedule, prepare, requests_for
 from experiments.frozen_claim_review import prepare_review
 from experiments.frozen_observations import BALANCED_DISTRACTORS, BALANCED_HANDOFF
 from experiments.frozen_study import (
@@ -27,6 +29,7 @@ from experiments.offline_transcripts import (
 )
 from experiments.study_budget import plan_study
 from experiments.study_manifest import build_manifest
+from test_frozen_acquisition import fixture_journal
 from test_frozen_study import build_fixture, saved_capture
 from test_study_manifest import calibration_sources
 
@@ -40,6 +43,28 @@ def projected_pilot(cases):
 def wire_observation(profile, body):
     text = body["input"] if profile == "openai" else body["messages"][0]["content"]
     return json.loads(text)["observation"]
+
+
+def changed_event_id_type(*args, **kwargs):
+    projected = deepcopy(study_request_observations(*args, **kwargs))
+    logon = next(
+        event for observation in projected.values() for event in observation["evidence"]
+        if event["source"] == "windows" and event["win"]["system"]["eventID"] == 4624
+    )
+    logon["win"]["system"]["eventID"] = 4624.0
+    return projected
+
+
+def inverted_rank(*args, **kwargs):
+    projected = deepcopy(study_request_observations(*args, **kwargs))
+    for observation in projected.values():
+        _, references = read_evidence(observation)
+        for event in observation["evidence"]:
+            if event["source"] == "wazuh" and event["id"] not in references:
+                data = event["data"]
+                field, permit, restrict = CONTROL_FIELDS[data["control"]]
+                data[field] = restrict if data[field] == permit else permit
+    return projected
 
 
 class BalancedDistractorsTests(unittest.TestCase):
@@ -138,6 +163,21 @@ class BalancedDistractorsTests(unittest.TestCase):
             wire_observation(profile, bodies[row["request_sha256"]]) == observations[row["case_id"]]
             for row in schedule["slots"]
         ))
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "prepared"
+            receipt = prepare(manifest, cohort, [plan for plan, _ in arms], calibration, 604, path)
+            result = audit(
+                manifest, cohort, arms, calibration, schedule, receipt["schedule_sha256"],
+                (path / "requests.json").read_bytes(), receipt["requests_sha256"],
+                fixture_journal(schedule, arms),
+            )
+        projection = receipt["distractor_projection"]
+        self.assertEqual(projection, result["distractor_projection"])
+        self.assertEqual(projection["verified_cases"], len(cohort))
+        projected_families = sum(
+            sum(counts.values()) for counts in projection["family_states_by_stratum"].values()
+        )
+        self.assertEqual(projected_families + projection["families_without_distractors"], 8)
         with self.assertRaisesRegex(ValueError, "Materialized body differs"):
             requests_for({key: value for key, value in schedule.items()
                           if key != "distractor_policy"}, cohort)
@@ -155,6 +195,32 @@ class BalancedDistractorsTests(unittest.TestCase):
             for case_id, _, observation in call.args[0]:
                 self.assertEqual(observation, observations[case_id])
         self.assertEqual(canonical(cohort), custody_snapshot)
+
+    def test_preparation_rejects_wrong_projection_even_when_plans_agree(self):
+        caps = dict.fromkeys(plan_study("openai")["models"], 512)
+        manifest, calibration, raw, _ = build_fixture(
+            "openai", families=8, output_token_caps=caps,
+            handoff_policy=BALANCED_HANDOFF, distractor_policy=BALANCED_DISTRACTORS,
+        )
+        cohort = load_observations(raw, manifest)
+        for fake_projector, problem in (
+            (changed_event_id_type, "protected evidence record"),
+            (inverted_rank, "differs from the frozen family rank"),
+        ):
+            with (
+                self.subTest(projector=fake_projector.__name__),
+                TemporaryDirectory() as tmp,
+                patch("experiments.frozen_study.study_request_observations", fake_projector),
+                patch("experiments.frozen_acquisition.study_request_observations", fake_projector),
+            ):
+                plans = [
+                    make_plan(manifest, cohort, f"wrong-{i}", arm["model"], arm["condition"])
+                    for i, arm in enumerate(manifest["calibration"])
+                ]
+                path = Path(tmp) / "prepared"
+                with self.assertRaisesRegex(ValueError, problem):
+                    prepare(manifest, cohort, plans, calibration, 604, path)
+                self.assertFalse(path.exists())
 
     def test_old_plan_shape_requires_explicit_opt_in(self):
         args = ("synthetic_fixture", "older", "openai", "model", "grounded", 1)
