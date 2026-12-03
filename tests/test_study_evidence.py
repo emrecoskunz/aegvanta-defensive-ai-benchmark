@@ -26,6 +26,8 @@ from experiments.calibration_family_risk import (
 from experiments.frozen_acquisition import METHOD, make_schedule, requests_for
 from experiments.frozen_acquisition import audit as audit_acquisition
 from experiments.claim_review import comparison
+from experiments.claim_review_adjudication import issue as issue_adjudication
+from experiments.claim_review_adjudication import seal as seal_adjudication
 from experiments.frozen_claim_review import BINDINGS, PARTITION, issue_review
 from experiments.frozen_study import (
     INTERVAL,
@@ -375,8 +377,14 @@ class StudyEvidenceTests(unittest.TestCase):
                 for row in json.loads(packet.read_bytes())["items"]
             ]
             first, second = root / "first.json", root / "second.json"
-            for path in (first, second):
-                write_json(path, ratings)
+            write_json(first, ratings)
+            write_json(
+                second,
+                [
+                    {**row, "judgment": "contradicted"} if i < 2 else row
+                    for i, row in enumerate(ratings)
+                ],
+            )
 
             def repin_agreement(packet_path, custody_path):
                 paths = (packet_path, custody_path, first, second)
@@ -415,6 +423,93 @@ class StudyEvidenceTests(unittest.TestCase):
             self.assertEqual(len(semantic["review_content_sha256"]), 64)
             self.assertEqual(receipt["held_out_cases_loaded"], 0)
             self.assertNotIn("score_replay", receipt)
+
+            original = {
+                name: (path, reports["review"]["file_sha256"][name])
+                for name, path in (
+                    ("packet", packet),
+                    ("first", first),
+                    ("second", second),
+                )
+            }
+            third = root / "third.json"
+            write_json(
+                third,
+                [
+                    {**row, "judgment": judgment, "rationale": "Private third rationale"}
+                    for row, judgment in zip(ratings, ("unestablished", "unresolved"))
+                ],
+            )
+            third_file = third, sha256(third.read_bytes()).hexdigest()
+            third_directory = root / "third-review"
+            third_issue = issue_adjudication(original, third_directory)
+            reports["adjudication"] = seal_adjudication(
+                original, third_directory, third_issue, third_file, "synthetic_fixture"
+            )
+            third_paths = (third_directory, third)
+            with self.assertRaisesRegex(ValueError, "replay inputs together"):
+                verify_reports(pin(reports), review_replay=paths)
+            with self.assertRaisesRegex(ValueError, "replay of the original agreement"):
+                verify_reports(pin(reports), adjudication_replay=third_paths)
+            with patch(
+                "experiments.study_evidence.join_references",
+                side_effect=AssertionError("adjudication opened the reference join"),
+            ):
+                with_third = verify_reports(
+                    pin(reports), review_replay=paths, adjudication_replay=third_paths
+                )
+            initial = with_third["semantic_review"]
+            followup = initial["adjudication"]
+            self.assertEqual(
+                initial["review_content_sha256"], semantic["review_content_sha256"]
+            )
+            self.assertEqual(with_third["held_out_cases_loaded"], 0)
+            self.assertNotIn("score_replay", with_third)
+            self.assertEqual(
+                followup,
+                {
+                    "content_sha256": sha256(
+                        canonical(reports["adjudication"])
+                    ).hexdigest(),
+                    "adjudication_source": "synthetic_fixture",
+                    "disputed_claims": 2,
+                    "outcomes": {
+                        "matches_first": 0,
+                        "matches_second": 0,
+                        "matches_neither": 1,
+                        "unresolved": 1,
+                    },
+                    "human_independence_verified": False,
+                },
+            )
+            self.assertNotIn("Private third rationale", json.dumps(with_third))
+            genuine = reports["adjudication"]
+            reports["adjudication"] = {
+                **genuine,
+                "outcomes": {**genuine["outcomes"], "unresolved": 0},
+            }
+            with self.assertRaisesRegex(
+                ValueError, "adjudication differs from deterministic replay"
+            ):
+                verify_reports(
+                    pin(reports), review_replay=paths, adjudication_replay=third_paths
+                )
+
+            swapped = {**original, "first": original["second"], "second": original["first"]}
+            foreign_directory = root / "other-review"
+            foreign_issue = issue_adjudication(swapped, foreign_directory)
+            reports["adjudication"] = seal_adjudication(
+                swapped, foreign_directory, foreign_issue, third_file, "synthetic_fixture"
+            )
+            with self.assertRaisesRegex(
+                ValueError, "reviewer files differ from the locked receipt"
+            ):
+                verify_reports(
+                    pin(reports),
+                    review_replay=paths,
+                    adjudication_replay=(foreign_directory, third),
+                )
+            reports.pop("adjudication")
 
             altered_packet, altered_custody = root / "repinned.json", root / "mapping.json"
             changed = json.loads(packet.read_bytes())

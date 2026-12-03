@@ -72,4 +72,15 @@ To also reconstruct the issued packet and custody mapping within this verificati
 
 This option verifies the sample, observations and saved claims before replaying the ratings. It needs only the observations for this step. The receipt records a canonical source-check digest and the number of observations loaded in `semantic_review.source_replay`. For a declared provider export, `held_out_cases_loaded` covers observation access in either source or score replay. Compare older packets with the original agreement workflow and retain the applicable evaluator revision.
 
+## Link a third blinded assessment
+
+If the coordinator sealed a [third blinded assessment](claim-review.md#third-blinded-assessment), add its recorded report digest and private files to the original agreement replay.
+
+```bash
+--adjudication private/adjudication.json ADJUDICATION_SHA256 \
+--replay-adjudication private/third-review private/reviewer-c.json
+```
+
+Keep `--review`, `--review-plan`, `--review-issue` and `--replay-review` in the command. The verifier replays the original two-reviewer comparison first. It then uses those same packet and rating digests to rebuild the disputed subset and check the third assessment. It records a separate content digest, counts and declared source in `semantic_review.adjudication`. The original agreement and the registered score stay as recorded. Reviewer identity and independence require separate evidence. The third replay uses no observation export, answer key or provider access. Supply `--replay-review-source` separately when the custodian also wants source replay.
+
 The receipt records file digests, planned slots and the reported budget or coverage status. Without replay it reads the manifest, supplied report files and optional sampling plan. Keep the original observations, references, captures and ledger under their existing custody controls. Separate verification is required for source authenticity, billing, human review and execution authorization. A consistent receipt can still report incomplete receipt coverage or a budget estimate above the supplied amount.

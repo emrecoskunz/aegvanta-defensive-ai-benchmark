@@ -6,6 +6,7 @@ import sqlite3
 from collections import Counter
 from hashlib import sha256
 from math import isclose
+from pathlib import Path
 
 from aegvanta_bench.__main__ import write_json
 from aegvanta_bench.annotation import REVIEW_SOURCES
@@ -21,6 +22,7 @@ from experiments.calibration_family_risk import (
     FAMILY_STATUSES,
 )
 from experiments.claim_review import comparison as compare_ratings
+from experiments.claim_review_adjudication import seal as seal_adjudication
 from experiments.frozen_acquisition import METHOD
 from experiments.frozen_acquisition import audit as audit_acquisition
 from experiments.frozen_claim_review import BINDINGS as REVIEW_BINDINGS
@@ -52,7 +54,7 @@ from experiments.study_manifest import (
 )
 
 REQUIRED_REPORTS = ("manifest", "acquisition", "score", "failures", "budget")
-OPTIONAL_REPORTS = ("usage", "review", "review_plan", "review_issue")
+OPTIONAL_REPORTS = ("usage", "review", "review_plan", "review_issue", "adjudication")
 ARM_DIGESTS = ("plan_sha256", "transcript_sha256")
 PAIRED_FAMILY_OUTCOMES = "exploratory_fixed_cutoff_family_outcomes"
 
@@ -555,6 +557,30 @@ def replay_review_content(recorded, issue, paths):
     return replay_content_sha(recorded, rebuilt, "semantic review")
 
 
+def replay_adjudication_content(recorded, review, original_paths, adjudication_paths):
+    packet, _, first, second = original_paths
+    directory, ratings = adjudication_paths
+    inputs = {
+        name: (path, review["file_sha256"][name])
+        for name, path in (("packet", packet), ("first", first), ("second", second))
+    }
+    rebuilt = seal_adjudication(
+        inputs,
+        Path(directory),
+        recorded["issue_receipt_sha256"],
+        (ratings, recorded["adjudicator_ratings_sha256"]),
+        recorded["adjudication_source"],
+    )
+    content_sha256 = replay_content_sha(recorded, rebuilt, "semantic adjudication")
+    return {
+        "content_sha256": content_sha256,
+        "adjudication_source": rebuilt["adjudication_source"],
+        "disputed_claims": rebuilt["disputed_claims"],
+        "outcomes": rebuilt["outcomes"],
+        "human_independence_verified": False,
+    }
+
+
 def replay_review_source(manifest, documents, paths, *, observations, calibration, arms):
     sources = [tuple(read_json(path) for path in group) for group in calibration]
     verify_manifest(manifest, manifest["settings"], sources)
@@ -680,6 +706,7 @@ def verify_reports(
     acquisition_replay=None,
     review_replay=None,
     review_source_replay=None,
+    adjudication_replay=None,
     usage_replay=None,
 ):
     if acquisition_replay is not None and replay is None:
@@ -687,6 +714,12 @@ def verify_reports(
     if review_source_replay is not None and review_replay is None:
         raise ValueError("Semantic review source replay requires agreement replay inputs")
     reports, hashes = read_pinned(documents)
+    if ("adjudication" in reports) != (adjudication_replay is not None):
+        raise ValueError(
+            "Supply the pinned adjudication report and its replay inputs together"
+        )
+    if adjudication_replay is not None and review_replay is None:
+        raise ValueError("Semantic adjudication requires replay of the original agreement")
     manifest = reports["manifest"]
     check_manifest_digest(manifest)
     settings = manifest["settings"]
@@ -788,6 +821,13 @@ def verify_reports(
         review["review_content_sha256"] = replay_review_content(
             reports["review"], issue, review_replay
         )
+        if adjudication_replay is not None:
+            review["adjudication"] = replay_adjudication_content(
+                reports["adjudication"],
+                reports["review"],
+                review_replay,
+                adjudication_replay,
+            )
     related = (
         {**acquisition_replay, "reports": reports}
         if acquisition_replay is not None
@@ -872,6 +912,9 @@ def main():
         "--replay-review", nargs=4, metavar=("PACKET", "CUSTODIAN", "FIRST", "SECOND")
     )
     parser.add_argument("--replay-review-source", metavar="OBSERVATIONS")
+    parser.add_argument(
+        "--replay-adjudication", nargs=2, metavar=("ISSUED_DIRECTORY", "RATINGS")
+    )
     parser.add_argument("--out", required=True)
     args = parser.parse_args()
     replay_sources = {
@@ -928,6 +971,10 @@ def main():
         parser.error(
             "--replay-review requires --review, --review-plan and --review-issue"
         )
+    if bool(args.adjudication) != bool(args.replay_adjudication):
+        parser.error("--adjudication and --replay-adjudication are required together")
+    if args.replay_adjudication and not args.replay_review:
+        parser.error("--replay-adjudication requires --replay-review")
     try:
         documents = {
             role: (read_json_bytes(pair[0]), pair[1])
@@ -948,6 +995,7 @@ def main():
                     if args.replay_review_source
                     else None
                 ),
+                adjudication_replay=args.replay_adjudication,
                 usage_replay=usage_replay,
             ),
         )
