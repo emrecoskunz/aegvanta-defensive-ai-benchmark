@@ -121,6 +121,7 @@
     const pretty = value => value.replaceAll("_", " ");
     const option = (value, text) => new Option(text, value);
     const claimMode = Array.isArray(input.claim_ratings);
+    const draftVersion = input.adjudication ? 2 : 1;
     const assignments = claimMode
       ? input.items.map(row => ({...input.observations[row.observation], ...row}))
       : input.cases;
@@ -147,6 +148,12 @@
       ui("rationale-label").textContent = "Reasoning for the judgment";
       ui("compromise-field").hidden = true;
       ui("claim").hidden = false;
+      if (input.adjudication) {
+        document.title = ui("review-title").textContent = "Blinded claim adjudication";
+        const note = document.createElement("li");
+        note.textContent = "Choose unresolved when you cannot apply the rubric. Use unestablished when the cited records leave the claim unproven without directly contradicting it.";
+        ui("claim-rubric").append(note);
+      }
     }
     for (const [key, control, values] of fields) {
       control.replaceChildren(option("", "Choose a rating"), ...values.map(value => option(value, pretty(value))));
@@ -266,7 +273,7 @@
     }
 
     function readDraft(draft) {
-      if (draft?.version !== 1 || draft.packet_sha256 !== input.packet_sha256 ||
+      if (draft?.version !== draftVersion || draft.packet_sha256 !== input.packet_sha256 ||
           !Array.isArray(draft.ratings) || draft.ratings.length !== ratings.length) {
         throw new Error("Choose a draft saved from this issued packet.");
       }
@@ -294,7 +301,7 @@
     }
 
     ui("save-draft").addEventListener("click", () => {
-      download("review-draft.json", {version: 1, packet_sha256: input.packet_sha256, ratings});
+      download("review-draft.json", {version: draftVersion, packet_sha256: input.packet_sha256, ratings});
       status("Draft downloaded.");
     });
     ui("open-draft").addEventListener("click", () => ui("draft").click());

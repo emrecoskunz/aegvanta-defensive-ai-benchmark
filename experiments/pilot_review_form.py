@@ -14,6 +14,7 @@ from aegvanta_bench.annotation import (
 )
 from aegvanta_bench.dataset import CONTROL_FIELDS, LABELS
 from aegvanta_bench.evidence import PREDICATES
+from experiments.claim_review import ADJUDICATION_RATINGS
 from experiments.frozen_observations import evidence_for_review, matches
 from experiments.offline_transcripts import object_with_fields
 
@@ -113,10 +114,15 @@ def claim_payload(packet):
     }
 
 
-def render(packet, packet_sha256):
+def render(packet, packet_sha256, *, adjudication=False):
     if not matches(r"[0-9a-f]{64}", packet_sha256):
         raise ValueError("Expected the issued packet SHA-256")
     content = claim_payload(packet) if isinstance(packet, dict) else case_payload(packet)
+    if adjudication:
+        if "claim_ratings" not in content:
+            raise ValueError("An adjudication form requires a claim packet")
+        content["claim_ratings"] = ADJUDICATION_RATINGS
+        content["adjudication"] = True
     payload = json.dumps(
         {"packet_sha256": packet_sha256, **content},
         ensure_ascii=True,

@@ -53,6 +53,35 @@ Use `--source synthetic_fixture` for scripted tests, regardless of transcript pr
 
 Resolved citation IDs, semantic support and model decision correctness answer distinct questions. Report valid, invalid and failed response counts together with assertion counts. The assertion-level tables are descriptive and weight claims equally. Claims in the same response or family are correlated, so these counts cannot be read as independent sample sizes. This tool handles the finite schema vocabulary. It supplies no evidence about free-form claims or real-model performance until such responses are collected under an authorized protocol.
 
+## Third blinded assessment
+
+After locking both complete original returns, prepare a follow-up for the claims where the two structured judgments differ. Choose a reviewer without prior access to the initial votes, machine judgments or reference. Give that reviewer only the three files in the generated `reviewer/` directory and the applicable guide and licenses. Keep the issue receipt and the original returns private. The selected items and their evidence retain their issued aliases. Public examples may still be recognizable.
+
+```sh
+python -m experiments.claim_review_adjudication issue \
+  --packet private/claims-01/packet.json PACKET_SHA256 \
+  --first private/claims-01/reviewer-a.json FIRST_SHA256 \
+  --second private/claims-01/reviewer-b.json SECOND_SHA256 \
+  --private-directory private/claims-01/third
+```
+
+Record the issue receipt digest printed by the command. Open the third review's `review.html` offline. Enter a judgment and rationale for each claim. Use `unresolved` when you cannot apply the rubric, for example because its guidance is ambiguous. Use `unestablished` when the relevant citations leave the proposition open and you can give a judgment. An empty packet needs no third reviewer.
+
+Lock the separate third return when it arrives. The seal reconstructs the disputed subset, verifies the three issued files and checks every rating. Use the evaluator revision that issued those files.
+
+```sh
+python -m experiments.claim_review_adjudication seal \
+  --packet private/claims-01/packet.json PACKET_SHA256 \
+  --first private/claims-01/reviewer-a.json FIRST_SHA256 \
+  --second private/claims-01/reviewer-b.json SECOND_SHA256 \
+  --private-directory private/claims-01/third \
+  --issue-sha256 ISSUE_SHA256 \
+  --ratings private/claims-01/reviewer-c.json THIRD_SHA256 \
+  --source declared_human --out private/claims-01/adjudication.json
+```
+
+Use `synthetic_fixture` for rehearsals. For cases with no disputes, record the original agreement and leave adjudication pending or inapplicable. The private receipt preserves initial agreement and separately reports which third judgments match each reviewer, match neither or remain unresolved. Keep the original comparison and ratings as issued. The follow-up measures how disagreements were resolved in a selected subset and leaves the registered endpoints and original agreement intact. Document reviewer identity and exposure separately.
+
 ## Blinded review for a frozen study
 
 Before acquisition, record the exact bytes of a version 1 review plan and put their SHA-256 in `semantic_review_plan_sha256` when building the [provider study manifest](study-manifest.md). This example selects 12 families and the first trial.

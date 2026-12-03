@@ -30,6 +30,7 @@ from experiments.offline_transcripts import (
 from experiments.review_intervals import family_cluster_agreement
 
 BINARY = ("supported", "unsupported")
+ADJUDICATION_RATINGS = (*SUPPORT_RATINGS, "unresolved")
 
 
 def build_claim_packet(
@@ -147,7 +148,7 @@ def issue(plan, transcript, trial, dest):
         write_json(root / "custodian.json", custody)
 
 
-def ratings_for(entries, assigned):
+def ratings_for(entries, assigned, *, allowed=SUPPORT_RATINGS):
     if not isinstance(entries, list) or len(entries) != len(assigned):
         raise ValueError("Exactly one semantic rating is required per assigned claim")
     judgments = {}
@@ -158,7 +159,7 @@ def ratings_for(entries, assigned):
             raise ValueError("Unknown or duplicate semantic rating item")
         judgment, rationale = row["judgment"], row["rationale"]
         if (
-            judgment not in SUPPORT_RATINGS
+            judgment not in allowed
             or not isinstance(rationale, str)
             or not rationale.strip()
         ):
