@@ -22,6 +22,19 @@ The offline pilot runner uses the same summation for its overall, per-variant an
 
 The calibration fold contains five permitting families and one restricting family. Dropping that one family leaves zero restricting complete cases. Report per-class support, pre-threshold metrics and achieved coverage. The 10% empirical selective-risk rule provides no population error guarantee. The historical 90/90 result measures consistency with a simplified rubric. A real event ID on a compromise assertion still fails semantic entailment. The negative mock fixture exposes this failure.
 
+## Cue from inapplicable control states
+
+```sh
+python -m experiments.distractor_polarity --provider baseline --out runs/distractor-polarity.json
+python -m experiments.distractor_polarity --provider mock --out runs/distractor-polarity-mock.json
+```
+
+From the integrity-listed public development file, match each complete case to the case with its applicable control removed using the successful logon's evidence ID. In 18 of 24 families, the missing case has one or more in-scope Wazuh records and all have the same state. A rule that inverts this state recovers the corresponding complete case's reference decision in all 18. The missing case still calls for abstention because none of those records applies.
+
+The control flips only the permitting or restricting state of those inapplicable records, in both the complete and missing cases. It keeps the event IDs, timestamps, join fields, event order, applicable control and reference citations fixed. It checks the reference invariants using the separate pilot rubric and reports decisions for both states in the same 18 families. Report the 18 eligible families alongside the six with no in-scope distractor. These paired observations reuse the same families. The two offline providers are deterministic controls and supply synthetic results.
+
+After the flip, inversion matches zero of the 18 complete decisions. The explicit policy baseline keeps all 36 complete decisions and all 36 abstentions correct across both settings. The mock emits one unsupported claim in every setting. This diagnostic uses the public development fold and leaves the registered protocol intact.
+
 ## Matched development evidence joins
 
 ```sh
