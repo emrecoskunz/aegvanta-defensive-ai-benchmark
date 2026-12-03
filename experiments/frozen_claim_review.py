@@ -16,7 +16,11 @@ from experiments.claim_review import (
     write_packet_files,
 )
 from experiments.frozen_observations import evidence_for_review
-from experiments.frozen_study import check_captures, load_observations
+from experiments.frozen_study import (
+    check_captures,
+    load_observations,
+    study_request_observations,
+)
 from experiments.offline_transcripts import (
     decode_json,
     object_with_fields,
@@ -77,8 +81,13 @@ def prepare_review(
     arms = check_captures(manifest, cohort, captures, calibration)
     if blinding_key is None:
         blinding_key = secrets.token_bytes(32)
+    settings = manifest["settings"]
+    observations = study_request_observations(
+        cohort, settings.get("handoff_policy"),
+        distractor_policy=settings.get("distractor_policy"),
+    )
     pool = [
-        (key, row["family"], row["observation"])
+        (key, row["family"], observations[key])
         for key, row in sorted(cohort.items())
         if row["family"] in families
     ]

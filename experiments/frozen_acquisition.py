@@ -98,12 +98,17 @@ def make_schedule(manifest, cohort, plans, calibration, order_seed):
         schedule["output_token_caps"] = dict(settings["output_token_caps"])
     if "handoff_policy" in settings:
         schedule["handoff_policy"] = settings["handoff_policy"]
+    if "distractor_policy" in settings:
+        schedule["distractor_policy"] = settings["distractor_policy"]
     return schedule
 
 
 def requests_for(schedule, cohort):
     caps = schedule.get("output_token_caps", {})
-    observations = study_request_observations(cohort, schedule.get("handoff_policy"))
+    observations = study_request_observations(
+        cohort, schedule.get("handoff_policy"),
+        distractor_policy=schedule.get("distractor_policy"),
+    )
     bodies = {}
     for slot in schedule["slots"]:
         key = slot["request_sha256"]

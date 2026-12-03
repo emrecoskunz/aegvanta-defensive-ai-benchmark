@@ -3,6 +3,7 @@
 import argparse
 import re
 from collections import defaultdict
+from dataclasses import replace
 from hashlib import sha256
 from itertools import product
 
@@ -175,13 +176,14 @@ def join_references(cohort, raw, manifest):
     return [cases[key] for key in sorted(cases)]
 
 
-def study_request_observations(cohort, handoff_policy):
+def study_request_observations(cohort, handoff_policy, *, distractor_policy=None):
     return request_observations(
         (
             (case_id, row["family"], row["observation"])
             for case_id, row in cohort.items()
         ),
         handoff_policy,
+        distractor_policy=distractor_policy,
     )
 
 
@@ -194,7 +196,10 @@ def make_plan(manifest, cohort, capture_id, model, condition):
     settings = manifest["settings"]
     provider = settings["profile"]
     cap = settings.get("output_token_caps", {}).get(model)
-    observations = study_request_observations(cohort, settings.get("handoff_policy"))
+    observations = study_request_observations(
+        cohort, settings.get("handoff_policy"),
+        distractor_policy=settings.get("distractor_policy"),
+    )
     return {
         "version": 1,
         "study_manifest_sha256": manifest["manifest_sha256"],
@@ -314,11 +319,20 @@ def score_study(manifest, cohort, cases, captures, calibration):
     if manifest["metrics"]["interval"] != INTERVAL:
         raise ValueError("Interval implementation differs from the registered study")
     design = manifest["design"]
+    settings = manifest["settings"]
     cutoffs = {
         (row["model"], row["condition"]): row["threshold"]
         for row in manifest["calibration"]
     }
     checked = check_captures(manifest, cohort, captures, calibration)
+    if "distractor_policy" in settings:
+        observations = study_request_observations(
+            cohort, settings["handoff_policy"],
+            distractor_policy=settings["distractor_policy"],
+        )
+        cases = [
+            replace(case, observation=observations[case.case_id]) for case in cases
+        ]
     results = {
         arm: score_arm(
             cases,
@@ -351,7 +365,6 @@ def score_study(manifest, cohort, cases, captures, calibration):
                 ),
             },
         }
-    settings = manifest["settings"]
     fixture = settings["source_kind"] == "synthetic_fixture"
     return {
         "version": 1,

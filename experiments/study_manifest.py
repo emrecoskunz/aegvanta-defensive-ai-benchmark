@@ -13,7 +13,11 @@ from aegvanta_bench.dataset import CONFIG, canonical, digest, pilot_cases
 from aegvanta_bench.providers import PROMPTS
 from aegvanta_bench.run import protocol_hash
 from experiments.capture_calibration import fit_capture
-from experiments.frozen_observations import BALANCED_HANDOFF, normalized_time
+from experiments.frozen_observations import (
+    BALANCED_DISTRACTORS,
+    BALANCED_HANDOFF,
+    normalized_time,
+)
 from experiments.offline_transcripts import (
     SOURCE_KINDS,
     object_with_fields,
@@ -89,16 +93,20 @@ def check_settings(settings):
     if not isinstance(settings, dict):
         raise ValueError("Invalid study settings fields")
     version = settings.get("version")
-    if type(version) is not int or version not in (1, 2, 3):
+    if type(version) is not int or version not in (1, 2, 3, 4):
         raise ValueError("Unsupported study settings version")
     fields = set(SETTINGS_FIELDS)
     if version >= 2:
         fields.add("output_token_caps")
-    if version == 3:
+    if version >= 3:
         fields.add("handoff_policy")
+    if version == 4:
+        fields.add("distractor_policy")
     object_with_fields(settings, fields, "study settings")
-    if version == 3 and settings["handoff_policy"] != BALANCED_HANDOFF:
+    if version >= 3 and settings["handoff_policy"] != BALANCED_HANDOFF:
         raise ValueError("Unsupported study handoff policy")
+    if version == 4 and settings["distractor_policy"] != BALANCED_DISTRACTORS:
+        raise ValueError("Unsupported study distractor policy")
     if settings["profile"] not in CONFIG["experiments"]:
         raise ValueError("Unknown study profile")
     if settings["source_kind"] not in SOURCE_KINDS:
@@ -152,6 +160,8 @@ def calibration_index(settings, design, sources):
             raise ValueError("Calibration output token cap differs from the study")
         if plan.get("handoff_policy") != settings.get("handoff_policy"):
             raise ValueError("Calibration handoff policy differs from the study")
+        if plan.get("distractor_policy") != settings.get("distractor_policy"):
+            raise ValueError("Calibration distractor policy differs from the study")
         if digest(fit) != digest(supplied_fit):
             raise ValueError(
                 "Fit receipt differs from its validated calibration artifacts"

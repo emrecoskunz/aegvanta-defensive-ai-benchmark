@@ -16,6 +16,8 @@ The plan binds the chosen provider, model, prompt text, repeat count, benchmark 
 
 Add `--handoff-policy balanced_handoff_v1 --output-token-cap CAP` to generate a version 3 plan for either public pilot partition. Use the same policy for paired conditions and calibration transfer. The plan keeps the original partition commitment and binds the adjusted request bodies. See [the study settings](study-manifest.md#study-settings) for the matching manifest fields.
 
+Add `--distractor-policy balanced_distractor_states_v1` to those arguments for a version 4 plan. Use the same distractor policy in each paired condition and in the matching calibration plan. Scoring and blinded review reconstruct the evidence presented in those requests.
+
 ## Import an existing provider export
 
 Use a `provider_export` plan with a unique capture ID, the provider and exact returned model identifier, condition and repeat count. Keep the original provider exports and acquisition records privately so an auditor can trace imported fields. The normalizer supports saved nonstreaming OpenAI Responses and Claude Messages bodies. [OpenAI response object](https://developers.openai.com/api/reference/resources/responses/methods/retrieve) · [Claude message object](https://platform.claude.com/docs/en/api/messages/create)

@@ -19,7 +19,7 @@ MATCHED_FIELDS = (
     "protocol_sha256",
     "prompt_sha256",
 )
-OPTIONAL_REQUEST_FIELDS = ("output_token_cap", "handoff_policy")
+OPTIONAL_REQUEST_FIELDS = ("output_token_cap", "handoff_policy", "distractor_policy")
 
 
 def fit_capture(plan, transcript):

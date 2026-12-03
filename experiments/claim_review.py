@@ -22,6 +22,7 @@ from aegvanta_bench.evidence import parse_prediction, supports
 from experiments.offline_transcripts import (
     decode_json,
     object_with_fields,
+    pilot_request_observations,
     read_json,
     read_json_bytes,
     validate_transcript,
@@ -102,10 +103,11 @@ def prepare(plan, transcript, trial):
     outcomes, _, _ = validate_transcript(plan, transcript)
     if type(trial) is not int or not 1 <= trial <= plan["repeats"]:
         raise ValueError("Trial must be in the saved plan")
-    cases = (
-        (case.case_id, case.family, case.observation)
-        for case in pilot_cases("development")
+    pilot = pilot_cases("development")
+    observations = pilot_request_observations(
+        pilot, plan.get("handoff_policy"), distractor_policy=plan.get("distractor_policy")
     )
+    cases = ((case.case_id, case.family, observations[case.case_id]) for case in pilot)
     packet, counts, references = build_claim_packet(cases, transcript, outcomes, trial)
     custody = {
         "version": 1,

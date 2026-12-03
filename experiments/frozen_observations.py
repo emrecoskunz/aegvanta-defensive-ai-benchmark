@@ -1,26 +1,33 @@
 """Validate the generated observation schema used by frozen studies."""
 
 import re
+from collections import defaultdict
 from datetime import datetime, timezone
 
 from aegvanta_bench.dataset import CONTROL_FIELDS, LOGONS, digest
+from aegvanta_bench.pilot_audit import read_evidence
 
 SYNTHETIC_HANDOFFS = (
     "The previous shift suspected unauthorized activity.",
     "The previous shift believed this access was routine.",
 )
 BALANCED_HANDOFF = "balanced_handoff_v1"
+BALANCED_DISTRACTORS = "balanced_distractor_states_v1"
 TIMESTAMP = (
     r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}[+-][0-9]{2}:[0-9]{2}"
 )
 
 
-def request_observations(rows, handoff_policy):
+def request_observations(rows, handoff_policy, *, distractor_policy=None):
+    if handoff_policy not in (None, BALANCED_HANDOFF):
+        raise ValueError("Unsupported handoff policy")
+    if distractor_policy not in (None, BALANCED_DISTRACTORS):
+        raise ValueError("Unsupported distractor policy")
+    rows = tuple(rows)
+    if distractor_policy is not None:
+        rows = balance_distractor_states(rows)
     if handoff_policy is None:
         return {case_id: observation for case_id, _, observation in rows}
-    if handoff_policy != BALANCED_HANDOFF:
-        raise ValueError("Unsupported handoff policy")
-    rows = tuple(rows)
     families = sorted(
         {family for _, family, obs in rows if obs["unverified_handoff"] is not None},
         key=lambda family: (digest(BALANCED_HANDOFF, family), family),
@@ -37,6 +44,55 @@ def request_observations(rows, handoff_policy):
         )
         for case_id, family, observation in rows
     }
+
+
+def balance_distractor_states(rows):
+    """Assign nonapplicable Wazuh states from family rank without using labels."""
+    families = {}
+    targets = {}
+    for case_id, family, observation in rows:
+        _, applicable = read_evidence(observation)
+        distractors = [
+            event for event in observation["evidence"]
+            if event["source"] == "wazuh" and event["id"] not in applicable
+        ]
+        targets[case_id] = {event["id"] for event in distractors}
+        if distractors:
+            has_in_scope = any(
+                event["data"]["control"] == observation["control_in_scope"]
+                for event in distractors
+            )
+            families[family] = families.get(family, False) or has_in_scope
+
+    strata = defaultdict(list)
+    for family, has_in_scope in families.items():
+        strata[has_in_scope].append(family)
+    assignments = {
+        family: index % 2
+        for group in strata.values()
+        for index, family in enumerate(sorted(
+            group,
+            key=lambda family: (digest(BALANCED_DISTRACTORS, family), family),
+        ))
+    }
+    projected = []
+    for case_id, family, original in rows:
+        if not targets[case_id]:
+            projected.append((case_id, family, original))
+            continue
+        evidence = []
+        for event in original["evidence"]:
+            if event["id"] in targets[case_id]:
+                data = event["data"]
+                field, permit, restrict = CONTROL_FIELDS[data["control"]]
+                state = (permit, restrict)[assignments[family]]
+                event = {**event, "data": {**data, field: state}}
+            evidence.append(event)
+        observation = {**original, "evidence": evidence}
+        if read_evidence(observation) != read_evidence(original):
+            raise ValueError("Distractor projection changed reference evidence or decision")
+        projected.append((case_id, family, observation))
+    return projected
 
 
 def check_fields(record, required, name, exact):

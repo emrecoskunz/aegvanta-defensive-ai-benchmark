@@ -3,6 +3,7 @@
 import argparse
 import random
 from collections import Counter, defaultdict
+from dataclasses import replace
 
 from aegvanta_bench.__main__ import write_json
 from aegvanta_bench.dataset import LABELS, pilot_cases
@@ -12,7 +13,11 @@ from aegvanta_bench.evidence import (
 from aegvanta_bench.metrics import operating_point, rate
 from aegvanta_bench.trials import DEFAULT_DRAWS, DEFAULT_SEED, percentile_interval
 from experiments.capture_calibration import transfer_capture
-from experiments.offline_transcripts import read_json, validate_transcript
+from experiments.offline_transcripts import (
+    pilot_request_observations,
+    read_json,
+    validate_transcript,
+)
 
 POLICIES = ("confidence_only", "confidence_and_typed_claims")
 DECISION_PREDICATES = {
@@ -130,6 +135,11 @@ def compare(fit, calibration_plan, calibration_transcript, plan, transcript):
     threshold = transfer["threshold"]
     outputs, _, failures = validate_transcript(plan, transcript)
     cases = pilot_cases("development")
+    if "distractor_policy" in plan:
+        observations = pilot_request_observations(
+            cases, plan["handoff_policy"], distractor_policy=plan["distractor_policy"]
+        )
+        cases = [replace(case, observation=observations[case.case_id]) for case in cases]
     groups = defaultdict(lambda: (Counter(), Counter()))
     deferred = Counter()
     for trial in range(1, plan["repeats"] + 1):

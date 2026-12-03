@@ -4,11 +4,11 @@ Build a separate manifest for each registered provider profile before final coll
 
 ## Study settings
 
-For prospective studies, use version 3 settings with explicit output limits and the balanced handoff policy. Version 2 also binds output limits and retains the original handoff wording. Use private settings and artifacts for a real study.
+Version 4 settings bind explicit output limits, balanced handoffs and balanced distractor states before collecting responses. Version 3 binds output limits and balanced handoffs. Version 2 binds output limits and retains the original handoff wording. Use private settings and artifacts for a real study.
 
 | Field | Value |
 | --- | --- |
-| `version` | `3` for the balanced handoff policy, `2` for the original handoffs with output limits |
+| `version` | `4` for the balanced handoff and distractor policies, `3` for balanced handoffs, `2` for original handoffs with output limits |
 | `study_id` | Stable identifier for this study record |
 | `profile` | `openai` or `anthropic` |
 | `source_kind` | `synthetic_fixture` for a rehearsal or `provider_export` for declared saved provider artifacts |
@@ -16,7 +16,8 @@ For prospective studies, use version 3 settings with explicit output limits and 
 | `evaluator_revision` | The full Git commit of the source checkout used for the preflight |
 | `calibration_repeats` | Positive repeat count per model and condition, matching each capture plan |
 | `output_token_caps` | One output token limit per exact registered model ID, shared by both prompt conditions and both phases |
-| `handoff_policy` | Required in version 3. Set to `balanced_handoff_v1` |
+| `handoff_policy` | Required in versions 3 and 4. Set to `balanced_handoff_v1` |
+| `distractor_policy` | Required in version 4. Set to `balanced_distractor_states_v1` |
 | `semantic_review_plan_sha256` | SHA-256 of the exact bytes of the privately retained review plan |
 | `custody` | Object with the four lowercase SHA-256 digests described below |
 
@@ -24,7 +25,7 @@ The custody record contains `custodian_record_sha256` for the exact bytes of the
 
 The [custodian exporter](custodian-export.md) writes a commitments object with these exact keys.
 
-Set each cap and handoff policy before collecting the matching public pilot calibration. For version 3, generate each public calibration plan with `--handoff-policy balanced_handoff_v1 --output-token-cap CAP`. The manifest checks both values against the calibration plans and replays the fit receipts. Each main request is rebuilt with those settings. Replay earlier settings at the evaluator revision recorded with their captures.
+Set the cap and request policies before collecting public pilot calibration responses. For version 4, generate every calibration plan with `--output-token-cap CAP --handoff-policy balanced_handoff_v1 --distractor-policy balanced_distractor_states_v1`. The manifest checks the planned values and replays each fit receipt. Main requests, scoring and blinded semantic review use the bound evidence projection. Keep earlier captures with the evaluator revision recorded in their manifest.
 
 ## Build and verify
 

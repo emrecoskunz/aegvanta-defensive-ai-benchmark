@@ -117,7 +117,9 @@ def review_capture(plan, transcript, guard_source, guard_sha256):
     handoff_policy = plan.get("handoff_policy")
     for trial in range(1, plan["repeats"] + 1):
         trial_cases = pilot_cases("development")
-        observations = pilot_request_observations(trial_cases, handoff_policy)
+        observations = pilot_request_observations(
+            trial_cases, handoff_policy, distractor_policy=plan.get("distractor_policy")
+        )
         for reference in trial_cases:
             case = replace(reference, observation=observations[reference.case_id])
             raw = outcomes[trial, case.case_id]
@@ -214,6 +216,7 @@ def review_capture(plan, transcript, guard_source, guard_sha256):
         "condition": plan["condition"],
         "repeats": plan["repeats"],
         **({"handoff_policy": handoff_policy} if handoff_policy is not None else {}),
+        **({"distractor_policy": plan["distractor_policy"]} if "distractor_policy" in plan else {}),
         "plan_sha256": digest(plan),
         "transcript_sha256": digest(transcript),
         "guard_source_sha256": guard_sha256,
