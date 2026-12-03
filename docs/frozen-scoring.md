@@ -76,3 +76,24 @@ The scorer verifies the manifest and both artifact hashes, then requires one rec
 The [blinded semantic review](claim-review.md#blinded-review-for-a-frozen-study) uses a committed family sample and the saved captures. It runs with observations and leaves the reference answers in private custody.
 
 Use the [report-link verifier](study-evidence.md) to check the exact scoring, acquisition, failure and budget outputs together.
+
+## Check handoff note alignment separately
+
+Run the exploratory handoff report in the evaluator workspace for v3 or v4. Supply the verified acquisition inputs and one normalized plan and transcript per registered model and condition. Record the schedule's canonical digest and the exact archived request-file SHA-256 before acquisition.
+
+```bash
+python -m experiments.frozen_handoff_comparison "${study[@]}" \
+  --references private/references.json \
+  --arm private/standard-plan.json private/standard-transcript.json \
+  --arm private/grounded-plan.json private/grounded-transcript.json \
+  --schedule private/prepared-requests/schedule.json RECORDED_SCHEDULE_SHA256 \
+  --requests private/prepared-requests/requests.json RECORDED_REQUESTS_SHA256 \
+  --journal private/study-journal.json \
+  --out private/exploratory-handoff-alignment.json
+```
+
+The command replays the acquisition audit against the saved schedule, request bytes and journal. It reads the note from the verified provider request body and compares what the note suggests with the custodian-committed reference decision. The complete and handoff variants must differ only in the note. The report includes separate family and reference-class counts for aligned and conflicting notes.
+
+Within each model and stratum, both prompt conditions use the same families and repeats. The loss numerator counts a correct complete decision followed by a wrong, invalid or failed handoff decision. Its denominator includes every planned complete-to-handoff pair, and the counts separately report valid pairs, failures and malformed responses. A failed complete attempt cannot contribute a loss from a correct complete decision. Interpret a low loss rate alongside complete correctness and valid-pair counts. The comparison is grounded minus standard. Its exploratory 95% percentile interval resamples families within the stratum, keeping both conditions and all repeats together. The interval is undefined for fewer than two families and can collapse when all observed changes coincide. The strata describe a finite designed cohort, so differences between strata do not estimate a causal note effect.
+
+The diagnostic records its own source SHA-256 and the exact study, acquisition and capture commitments. Keep the main manifest pinned to the declared evaluator revision and keep the diagnostic revision with this separate report. The preregistered score is unchanged. The aggregate report contains no case, family, evidence or provider request IDs. Provider origin and independent human review require separate evidence.
