@@ -14,6 +14,8 @@ python -m experiments.study_evidence \
 
 The verifier checks each file against its separately recorded digest. Acquisition, scoring and failure reports must share the same manifest and the same plan and transcript digests for every model and condition. The reports must agree on scheduled and failed attempts. The budget report must point to the same schedule and request file and use the manifest's calibration scope.
 
+The report-only check reconciles the unsupported-assertion rate, complete-case accuracy, invalid-output rate and between-condition differences with the scoring counts. Each valid output must contribute between one and sixteen claims. A failed acquisition contributes an invalid output. Complete-case pair totals must cover every registered family and repeat. The verifier also checks that the count of invalid or unsupported outputs is possible given the number of invalid outputs and unsupported claims. The receipt's `score_endpoint_totals_checked` field records these aggregate checks. Use score replay to verify the counts and intervals from the original observations, references and captures.
+
 When a score includes the exploratory fixed-cutoff family comparison, the verifier checks the transition counts against both arm summaries and their manifest cutoffs. It recomputes the rate differences and checks whether each interval endpoint is attainable when resampling those transitions. The receipt records the verified family count for each model. Older scores without this comparison still link.
 
 ## Recompute the score from custody inputs

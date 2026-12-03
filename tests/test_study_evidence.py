@@ -17,6 +17,7 @@ from test_usage_reconciliation import PROGRAMS, receipt
 from aegvanta_bench.__main__ import write_json
 from aegvanta_bench.dataset import canonical, digest
 from aegvanta_bench.ledger import record_usage
+from aegvanta_bench.metrics import rate
 from experiments.calibration_family_risk import (
     DEFERRED,
     ESCALATED,
@@ -38,6 +39,7 @@ from experiments.frozen_study import (
 )
 from experiments.frozen_usage import collect_costs, reconcile_study
 from experiments.offline_transcripts import normalize_capture_records
+from experiments.paired_comparison import deltas
 from experiments.request_budget import STATUSES
 from experiments.study_evidence import (
     PAIRED_FAMILY_OUTCOMES,
@@ -57,9 +59,9 @@ def pin(reports):
 def add_family_comparisons(reports, count):
     statuses = {str(i): DEFERRED for i in range(count)}
     for model in reports["score"]["models"].values():
-        model["comparison"] = {
-            PAIRED_FAMILY_OUTCOMES: paired_family_outcomes(statuses, statuses)
-        }
+        model["comparison"][PAIRED_FAMILY_OUTCOMES] = paired_family_outcomes(
+            statuses, statuses
+        )
         for arm in model["arms"].values():
             arm["selective_policy"] = {
                 "threshold": None,
@@ -93,6 +95,7 @@ def report_fixture(
     design = manifest["design"]
     models, conditions = design["models"], design["conditions"]
     per_arm = design["main_calls"] // (len(models) * len(conditions))
+    complete = design["held_out_family_count"] * design["repeats"]
     scope = {
         "version": 1,
         "provider": profile,
@@ -144,7 +147,14 @@ def report_fixture(
         score["models"].setdefault(model, {"arms": {}})["arms"][condition] = {
             **links,
             "failed_attempts": failed,
-            "metrics": {"cases": per_arm},
+            "metrics": {
+                "cases": per_arm,
+                "invalid_outputs": failed,
+                "claim_count": per_arm - failed,
+                "unsupported_claim_count": 0,
+                "unsupported_assertion_rate": 0.0,
+                "confidence_n": per_arm - failed,
+            },
         }
         failures["models"].setdefault(model, {"arms": {}})["arms"][condition] = {
             **links,
@@ -173,6 +183,35 @@ def report_fixture(
                 }
                 for i in range(per_arm)
             ]
+        }
+    for model in score["models"].values():
+        totals = {}
+        for condition, arm in model["arms"].items():
+            failed = arm["failed_attempts"]
+            counts = {
+                "unsupported_assertion_rate": (0, per_arm - failed),
+                "complete_case_accuracy": (complete, complete),
+                "invalid_output_rate": (failed, per_arm),
+                "invalid_or_unsupported_output_rate": (failed, per_arm),
+            }
+            totals[condition] = {
+                key: {
+                    "numerator": numerator,
+                    "denominator": denominator,
+                    "rate": rate(numerator, denominator),
+                }
+                for key, (numerator, denominator) in counts.items()
+            }
+        model["comparison"] = {
+            "delta_direction": "grounded_minus_standard",
+            "endpoints": totals,
+            "deltas": deltas(totals),
+            "complete_case_pairs": {
+                "both_correct": complete,
+                "standard_only_correct": 0,
+                "grounded_only_correct": 0,
+                "neither_correct": 0,
+            },
         }
     budget = {
         "version": 1,
@@ -696,6 +735,7 @@ class StudyEvidenceTests(unittest.TestCase):
                     result = verify_reports(pin(inputs))
                 self.assertEqual(result["provider"], profile)
                 self.assertEqual(result["scheduled_main_slots"], expected)
+                self.assertTrue(result["score_endpoint_totals_checked"])
                 self.assertEqual(result["held_out_cases_loaded"], 0)
                 self.assertIsNone(result["declared_usage_coverage"])
                 self.assertNotIn("semantic_review", result)
@@ -739,12 +779,75 @@ class StudyEvidenceTests(unittest.TestCase):
             elif defect == "unsupported_interval":
                 pair["intervals"]["rate_deltas"][DEFERRED]["interval_95"] = [0, 1]
             elif defect == "partial":
-                model.pop("comparison")
+                model["comparison"].pop(PAIRED_FAMILY_OUTCOMES)
             with (
                 self.subTest(defect=defect),
                 self.assertRaisesRegex(ValueError, message),
             ):
                 verify_reports(pin(changed))
+
+    def test_registered_endpoint_totals_reject_even_when_score_is_repinned(self):
+        for profile in ("openai", "anthropic"):
+            original = report_fixture(profile)
+            for defect, message in (
+                ("rate", "score arm disagrees on unsupported_assertion_rate"),
+                ("claims", "inconsistent claim or invalid-output counts"),
+                ("failed", "inconsistent claim or invalid-output counts"),
+                ("claim_limit", "inconsistent claim or invalid-output counts"),
+                ("pairs", "complete case pairs has inconsistent outcome counts"),
+                ("accuracy", "score comparison disagrees on endpoints"),
+                ("delta", "score comparison disagrees on deltas"),
+                ("combined", "inconsistent invalid-or-unsupported count"),
+            ):
+                with self.subTest(profile=profile, defect=defect):
+                    changed = deepcopy(original)
+                    result = next(iter(changed["score"]["models"].values()))
+                    metrics = result["arms"]["standard"]["metrics"]
+                    comparison = result["comparison"]
+                    endpoints = comparison["endpoints"]["standard"]
+                    if defect == "rate":
+                        metrics["unsupported_assertion_rate"] = 2
+                    elif defect == "claims":
+                        metrics["claim_count"] = 0
+                    elif defect == "failed":
+                        metrics["invalid_outputs"] = 0
+                    elif defect == "claim_limit":
+                        metrics["claim_count"] = 16 * metrics["cases"] + 1
+                    elif defect == "pairs":
+                        comparison["complete_case_pairs"]["neither_correct"] += 1
+                    elif defect == "accuracy":
+                        endpoints["complete_case_accuracy"]["rate"] = -1
+                    elif defect == "delta":
+                        comparison["deltas"]["unsupported_assertion_rate"] = 1
+                    else:
+                        endpoints["invalid_or_unsupported_output_rate"]["numerator"] += 1
+                    with self.assertRaisesRegex(ValueError, message):
+                        verify_reports(pin(changed))
+
+    def test_arm_without_schema_valid_outputs_has_undefined_claim_rate(self):
+        reports = report_fixture("openai")
+        result = next(iter(reports["score"]["models"].values()))
+        metrics = result["arms"]["standard"]["metrics"]
+        slots = metrics["cases"]
+        metrics.update(
+            invalid_outputs=slots,
+            claim_count=0,
+            confidence_n=0,
+            unsupported_assertion_rate=None,
+        )
+        comparison = result["comparison"]
+        endpoints = comparison["endpoints"]["standard"]
+        endpoints["unsupported_assertion_rate"].update(denominator=0, rate=None)
+        endpoints["complete_case_accuracy"].update(numerator=0, rate=0.0)
+        for endpoint in ("invalid_output_rate", "invalid_or_unsupported_output_rate"):
+            endpoints[endpoint].update(numerator=slots, rate=1.0)
+        comparison["deltas"] = deltas(comparison["endpoints"])
+        with self.assertRaisesRegex(ValueError, "exceeds all valid responses"):
+            verify_reports(pin(reports))
+        pairs = comparison["complete_case_pairs"]
+        pairs.update(grounded_only_correct=pairs["both_correct"], both_correct=0)
+        receipt = verify_reports(pin(reports))
+        self.assertTrue(receipt["score_endpoint_totals_checked"])
 
     def test_intervals_with_only_opposite_transitions_exclude_unreachable_differences(
         self,

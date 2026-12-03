@@ -13,6 +13,7 @@ from unittest.mock import patch
 from aegvanta_bench.dataset import digest
 from aegvanta_bench.ledger import record_usage
 from experiments.frozen_usage import collect_costs, reconcile_study
+from experiments.paired_comparison import deltas
 from experiments.study_manifest import build_manifest
 from test_study_manifest import calibration_sources, settings_for
 from test_usage_reconciliation import PROGRAMS, receipt
@@ -78,9 +79,47 @@ def declared_study_fixture(profile, *, settings=None):
                 row["provider_request_id"] is not None for row in records
             ),
             "failed_attempts": sum(row["status"] == "failed" for row in records),
-            "metrics": {"cases": len(records)},
+            "metrics": {
+                "cases": len(records),
+                "invalid_outputs": len(records),
+                "claim_count": 0,
+                "unsupported_claim_count": 0,
+                "unsupported_assertion_rate": None,
+                "confidence_n": 0,
+            },
         }
         captures.append((plan, transcript))
+    complete = design["held_out_family_count"] * design["repeats"]
+    slots = cases * design["repeats"]
+    for model in score["models"].values():
+        totals = {
+            condition: {
+                "unsupported_assertion_rate": {
+                    "numerator": 0, "denominator": 0, "rate": None,
+                },
+                "complete_case_accuracy": {
+                    "numerator": 0, "denominator": complete, "rate": 0.0,
+                },
+                "invalid_output_rate": {
+                    "numerator": slots, "denominator": slots, "rate": 1.0,
+                },
+                "invalid_or_unsupported_output_rate": {
+                    "numerator": slots, "denominator": slots, "rate": 1.0,
+                },
+            }
+            for condition in design["conditions"]
+        }
+        model["comparison"] = {
+            "delta_direction": "grounded_minus_standard",
+            "endpoints": totals,
+            "deltas": deltas(totals),
+            "complete_case_pairs": {
+                "both_correct": 0,
+                "standard_only_correct": 0,
+                "grounded_only_correct": 0,
+                "neither_correct": complete,
+            },
+        }
     return manifest, settings, score, captures, calibration
 
 

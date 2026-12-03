@@ -43,6 +43,7 @@ from experiments.offline_transcripts import (
     read_json,
     read_json_bytes,
 )
+from experiments.paired_comparison import deltas
 from experiments.request_budget import STATUSES
 from experiments.request_budget import audit as audit_budget
 from experiments.study_budget import plan_study
@@ -302,6 +303,96 @@ def check_main_arms(score, failures, acquisition, design, caps):
         "failures",
     )
     return failed
+
+
+def check_arm_claim_counts(metrics, slots, failed):
+    invalid = metrics["invalid_outputs"]
+    claims = metrics["claim_count"]
+    unsupported = metrics["unsupported_claim_count"]
+    if any(type(value) is not int for value in (invalid, claims, unsupported)):
+        raise ValueError("Score arm claim and invalid-output counts must be integers")
+    valid = slots - invalid
+    if (
+        not failed <= invalid <= slots
+        or not (
+            CLAIM_SCHEMA["minItems"] * valid
+            <= claims
+            <= CLAIM_SCHEMA["maxItems"] * valid
+        )
+        or not 0 <= unsupported <= claims
+    ):
+        raise ValueError("Score arm has inconsistent claim or invalid-output counts")
+    expect(
+        metrics,
+        {
+            "confidence_n": valid,
+            "unsupported_assertion_rate": rate(unsupported, claims),
+        },
+        "score arm",
+    )
+    return invalid, claims, unsupported
+
+
+def check_score_endpoints(score, design, failed):
+    complete = design["held_out_family_count"] * design["repeats"]
+    slots = complete * len(design["variants"])
+    max_claims = CLAIM_SCHEMA["maxItems"]
+    for model, result in score["models"].items():
+        comparison = result.get("comparison", {})
+        pairs = comparison.get("complete_case_pairs")
+        object_with_fields(
+            pairs,
+            {
+                "both_correct",
+                "standard_only_correct",
+                "grounded_only_correct",
+                "neither_correct",
+            },
+            "complete case pairs",
+        )
+        count_outcomes(pairs, complete, "complete case pairs")
+        actual = comparison["endpoints"]
+        object_with_fields(actual, set(PAIRED_CONDITIONS), "score endpoint arms")
+        verified = {}
+        for condition in PAIRED_CONDITIONS:
+            metrics = result["arms"][condition]["metrics"]
+            invalid, claims, unsupported = check_arm_claim_counts(
+                metrics, slots, failed[model, condition]
+            )
+            correct = pairs["both_correct"] + pairs[f"{condition}_only_correct"]
+            valid = slots - invalid
+            if correct > valid:
+                raise ValueError("Complete case correct count exceeds all valid responses")
+            combined = actual[condition]["invalid_or_unsupported_output_rate"][
+                "numerator"
+            ]
+            minimum = invalid + (unsupported + max_claims - 1) // max_claims
+            maximum = invalid + min(unsupported, valid)
+            if type(combined) is not int or not minimum <= combined <= maximum:
+                raise ValueError("Score arm has inconsistent invalid-or-unsupported count")
+            counts = {
+                "unsupported_assertion_rate": (unsupported, claims),
+                "complete_case_accuracy": (correct, complete),
+                "invalid_output_rate": (invalid, slots),
+                "invalid_or_unsupported_output_rate": (combined, slots),
+            }
+            verified[condition] = {
+                name: {
+                    "numerator": numerator,
+                    "denominator": denominator,
+                    "rate": rate(numerator, denominator),
+                }
+                for name, (numerator, denominator) in counts.items()
+            }
+        expect(
+            comparison,
+            {
+                "delta_direction": "grounded_minus_standard",
+                "endpoints": verified,
+                "deltas": deltas(verified),
+            },
+            "score comparison",
+        )
 
 
 def check_budget(budget, acquisition, scope, design):
@@ -778,6 +869,7 @@ def verify_reports(
     failed = check_main_arms(
         score, failures, acquisition, design, settings.get("output_token_caps", {})
     )
+    check_score_endpoints(score, design, failed)
     family_comparisons = check_family_comparisons(score, manifest)
     check_budget(budget, acquisition, scope, design)
     sampling_plan = reports.get("review_plan")
@@ -855,6 +947,7 @@ def verify_reports(
         "report_file_sha256": hashes,
         "scheduled_main_slots": design["main_calls"],
         "failed_main_slots": sum(failed.values()),
+        "score_endpoint_totals_checked": True,
         "budget_estimate_within_assumptions": budget["estimate_within_supplied_budget"],
         "main_output_limits_verified": budget["main_output_limits_verified"],
         "declared_usage_coverage": usage,
