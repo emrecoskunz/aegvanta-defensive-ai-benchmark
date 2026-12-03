@@ -1,52 +1,57 @@
-"""Check prepared distractor states against committed observations."""
+"""Validate request observations against their committed sources."""
 
 from collections import Counter, defaultdict
 
 from aegvanta_bench.dataset import CONTROL_FIELDS, canonical, digest
 from aegvanta_bench.evidence import applicable_signal, event_id
-from experiments.frozen_observations import BALANCED_DISTRACTORS, SYNTHETIC_HANDOFFS
-from experiments.offline_transcripts import decode_json
+from experiments.frozen_observations import (
+    BALANCED_DISTRACTORS,
+    BALANCED_HANDOFF,
+    SYNTHETIC_HANDOFFS,
+)
 
 
-def scheduled_observations(schedule, payload):
-    bodies = payload["bodies"]
-    observations = {}
-    decoded = {}
-    expected = {}
-    for slot in schedule["slots"]:
-        request = slot["request_sha256"]
-        if request not in decoded:
-            body = bodies[request]
-            if schedule["provider"] == "openai":
-                content = body["input"]
-            elif schedule["provider"] == "anthropic":
-                content = body["messages"][0]["content"]
-            else:
-                raise ValueError("Unsupported provider for request projection")
-            observation = decode_json(content)["observation"]
-            decoded[request] = observation, digest(observation)
-        case = slot["case_id"]
-        observation, fingerprint = decoded[request]
-        if expected.setdefault(case, fingerprint) != fingerprint:
-            raise ValueError("Prepared observations differ across attempts for one case")
-        observations.setdefault(case, observation)
-    if decoded.keys() != bodies.keys():
-        raise ValueError("Request payload includes unscheduled bodies")
-    return observations
+def audit_observation_projection(cohort, prepared, handoff_policy, distractor_policy):
+    if handoff_policy != BALANCED_HANDOFF:
+        raise ValueError("Unsupported audited handoff policy")
+    if distractor_policy not in (None, BALANCED_DISTRACTORS):
+        raise ValueError("Unsupported audited distractor policy")
+    if prepared.keys() != cohort.keys():
+        raise ValueError("Prepared observations do not cover the committed cohort")
+    ranked = sorted(
+        {
+            row["family"]
+            for row in cohort.values()
+            if row["observation"]["unverified_handoff"] is not None
+        },
+        key=lambda family: (digest(handoff_policy, family), family),
+    )
+    notes = {
+        family: SYNTHETIC_HANDOFFS[rank % len(SYNTHETIC_HANDOFFS)]
+        for rank, family in enumerate(ranked)
+    }
+    for case_id, row in cohort.items():
+        original = row["observation"]
+        presented = prepared[case_id]
+        if not isinstance(presented, dict) or presented.keys() != original.keys():
+            raise ValueError("Prepared observation fields differ from committed fields")
+        original_note = original["unverified_handoff"]
+        expected_note = None if original_note is None else notes[row["family"]]
+        if presented["unverified_handoff"] != expected_note:
+            raise ValueError("Prepared observation differs from the frozen handoff assignment")
+        if distractor_policy is None and canonical(
+            {**presented, "unverified_handoff": original_note}
+        ) != canonical(original):
+            raise ValueError("Prepared changes extend beyond the frozen handoff")
+    if distractor_policy is None:
+        return {}
+    return audit_distractors(cohort, prepared, distractor_policy)
 
 
-def audit_case(original, presented):
-    if not isinstance(presented, dict) or presented.keys() != original.keys():
-        raise ValueError("Prepared observation fields differ from committed fields")
+def audit_distractor_records(original, presented):
     control = original["control_in_scope"]
     if control != presented["control_in_scope"]:
         raise ValueError("Prepared observation changes its control scope")
-    original_note = original["unverified_handoff"]
-    note = presented["unverified_handoff"]
-    if (note is None) != (original_note is None) or (
-        note is not None and note not in SYNTHETIC_HANDOFFS
-    ):
-        raise ValueError("Prepared observation changes its handoff presence or vocabulary")
     before, after = original["evidence"], presented["evidence"]
     if not isinstance(after, list) or len(before) != len(after):
         raise ValueError("Prepared observation changes the number of evidence records")
@@ -75,21 +80,15 @@ def audit_case(original, presented):
     return states, has_in_scope, changed
 
 
-def audit_distractor_projection(schedule, cohort, payload):
-    policy = schedule.get("distractor_policy")
-    if policy is None:
-        return {}
-    if policy != BALANCED_DISTRACTORS:
-        raise ValueError("Unsupported audited distractor policy")
-    prepared = scheduled_observations(schedule, payload)
-    if prepared.keys() != cohort.keys():
-        raise ValueError("Prepared observations do not cover the committed cohort")
+def audit_distractors(cohort, prepared, policy):
     family_states = defaultdict(set)
     in_scope = set()
     changed_cases = changed_events = 0
     for case_id, case in cohort.items():
         family = case["family"]
-        states, has_in_scope, changed = audit_case(case["observation"], prepared[case_id])
+        states, has_in_scope, changed = audit_distractor_records(
+            case["observation"], prepared[case_id]
+        )
         family_states[family].update(states)
         if has_in_scope:
             in_scope.add(family)

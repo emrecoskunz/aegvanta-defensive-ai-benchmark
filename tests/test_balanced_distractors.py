@@ -13,7 +13,11 @@ from experiments.claim_review import build_claim_packet
 from experiments.distractor_polarity import polarity_pairs
 from experiments.frozen_acquisition import audit, make_schedule, prepare, requests_for
 from experiments.frozen_claim_review import prepare_review
-from experiments.frozen_observations import BALANCED_DISTRACTORS, BALANCED_HANDOFF
+from experiments.frozen_observations import (
+    BALANCED_DISTRACTORS,
+    BALANCED_HANDOFF,
+    SYNTHETIC_HANDOFFS,
+)
 from experiments.frozen_study import (
     join_references,
     load_observations,
@@ -65,6 +69,17 @@ def inverted_rank(*args, **kwargs):
                 field, permit, restrict = CONTROL_FIELDS[data["control"]]
                 data[field] = restrict if data[field] == permit else permit
     return projected
+
+
+def invert_handoffs(observations):
+    opposites = dict(zip(SYNTHETIC_HANDOFFS, reversed(SYNTHETIC_HANDOFFS), strict=True))
+    return {
+        key: {
+            **observation,
+            "unverified_handoff": opposites.get(observation["unverified_handoff"]),
+        }
+        for key, observation in observations.items()
+    }
 
 
 class BalancedDistractorsTests(unittest.TestCase):
@@ -221,6 +236,79 @@ class BalancedDistractorsTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, problem):
                     prepare(manifest, cohort, plans, calibration, 604, path)
                 self.assertFalse(path.exists())
+
+    def test_v3_and_v4_reject_a_shared_projector_swapping_valid_handoffs(self):
+        def swap_study_notes(*args, **kwargs):
+            return invert_handoffs(study_request_observations(*args, **kwargs))
+
+        for profile in ("openai", "anthropic"):
+            caps = dict.fromkeys(plan_study(profile)["models"], 512)
+            for distractor_policy in (None, BALANCED_DISTRACTORS):
+                with self.subTest(profile=profile, distractor_policy=distractor_policy):
+                    manifest, calibration, raw, _ = build_fixture(
+                        profile, families=8, output_token_caps=caps,
+                        handoff_policy=BALANCED_HANDOFF, distractor_policy=distractor_policy,
+                    )
+                    cohort = load_observations(raw, manifest)
+                    projections = swap_study_notes(
+                        cohort, BALANCED_HANDOFF, distractor_policy=distractor_policy,
+                    )
+                    presented = {
+                        key: {**row, "observation": projections[key]} for key, row in cohort.items()
+                    }
+                    with (
+                        TemporaryDirectory() as tmp,
+                        patch("experiments.frozen_study.study_request_observations", swap_study_notes),
+                        patch(
+                            "experiments.frozen_acquisition.study_request_observations",
+                            swap_study_notes,
+                        ),
+                    ):
+                        plans = [
+                            make_plan(manifest, cohort, f"wrong-{i}", arm["model"], arm["condition"])
+                            for i, arm in enumerate(manifest["calibration"])
+                        ]
+                        destination = Path(tmp) / "prepared"
+                        with self.assertRaisesRegex(ValueError, "frozen handoff assignment"):
+                            prepare(manifest, cohort, plans, calibration, 604, destination)
+                        self.assertFalse(destination.exists())
+
+                        schedule = make_schedule(manifest, cohort, plans, calibration, 604)
+                        raw_requests = canonical(requests_for(schedule, cohort))
+                        captures = [
+                            (
+                                plan,
+                                normalize_capture_records(
+                                    plan, saved_capture(
+                                        plan, presented, output_token_cap=caps[plan["model"]]
+                                    ),
+                                ),
+                            )
+                            for plan in plans
+                        ]
+                        with self.assertRaisesRegex(ValueError, "frozen handoff assignment"):
+                            audit(
+                                manifest, cohort, captures, calibration, schedule, digest(schedule),
+                                raw_requests, sha256(raw_requests).hexdigest(),
+                                fixture_journal(schedule, captures),
+                            )
+
+    def test_public_calibration_plan_rejects_swapped_handoffs(self):
+        def swap_pilot_notes(*args, **kwargs):
+            return invert_handoffs(pilot_request_observations(*args, **kwargs))
+
+        with patch("experiments.offline_transcripts.pilot_request_observations", swap_pilot_notes):
+            for profile in ("openai", "anthropic"):
+                for distractor_policy in (None, BALANCED_DISTRACTORS):
+                    with (
+                        self.subTest(profile=profile, distractor_policy=distractor_policy),
+                        self.assertRaisesRegex(ValueError, "frozen handoff assignment"),
+                    ):
+                        pilot_plan(
+                            "synthetic_fixture", "swapped", profile, "model", "grounded", 1,
+                            partition="calibration", output_token_cap=512,
+                            handoff_policy=BALANCED_HANDOFF, distractor_policy=distractor_policy,
+                        )
 
     def test_old_plan_shape_requires_explicit_opt_in(self):
         args = ("synthetic_fixture", "older", "openai", "model", "grounded", 1)

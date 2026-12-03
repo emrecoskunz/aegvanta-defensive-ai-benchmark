@@ -21,6 +21,7 @@ from experiments.frozen_observations import (
     request_observations,
 )
 from experiments.provider_capture import decode_body, failure_reason, identifier
+from experiments.request_projection_audit import audit_observation_projection
 
 ADAPTERS = {"anthropic": AnthropicAdapter, "openai": OpenAIAdapter}
 OUTPUT_FIELDS = {"openai": "max_output_tokens", "anthropic": "max_tokens"}
@@ -106,12 +107,44 @@ def request_body(provider, model, observation, condition, output_token_cap=None)
     return body
 
 
+def request_observation(provider, body):
+    if provider == "openai":
+        content = body["input"]
+    elif provider == "anthropic":
+        content = body["messages"][0]["content"]
+    else:
+        raise ValueError("Unsupported provider for request projection")
+    return decode_json(content)["observation"]
+
+
 def pilot_request_observations(cases, handoff_policy, *, distractor_policy=None):
     return request_observations(
         ((case.case_id, case.family, case.observation) for case in cases),
         handoff_policy,
         distractor_policy=distractor_policy,
     )
+
+
+def pilot_request_bodies(
+    cases, provider, model, condition, output_token_cap, handoff_policy, distractor_policy
+):
+    observations = pilot_request_observations(
+        cases, handoff_policy, distractor_policy=distractor_policy
+    )
+    bodies = {
+        case_id: request_body(provider, model, observation, condition, output_token_cap)
+        for case_id, observation in observations.items()
+    }
+    if handoff_policy is not None:
+        cohort = {
+            case.case_id: {"family": case.family, "observation": case.observation}
+            for case in cases
+        }
+        prepared = {
+            case_id: request_observation(provider, body) for case_id, body in bodies.items()
+        }
+        audit_observation_projection(cohort, prepared, handoff_policy, distractor_policy)
+    return bodies
 
 
 def make_plan(
@@ -148,8 +181,8 @@ def make_plan(
         raise ValueError("A handoff policy requires an explicit output token cap")
     if distractor_policy is not None and handoff_policy is None:
         raise ValueError("A distractor policy requires a handoff policy")
-    observations = pilot_request_observations(
-        cases, handoff_policy, distractor_policy=distractor_policy
+    bodies = pilot_request_bodies(
+        cases, provider, model, condition, output_token_cap, handoff_policy, distractor_policy
     )
     version = 2 if cap else 1
     if handoff_policy is not None:
@@ -173,14 +206,7 @@ def make_plan(
             [(case.case_id, case.observation) for case in cases]
         ),
         "prompt_sha256": digest(PROMPTS[condition]),
-        "requests": {
-            case_id: digest(
-                request_body(
-                    provider, model, observation, condition, output_token_cap
-                )
-            )
-            for case_id, observation in observations.items()
-        },
+        "requests": {case_id: digest(body) for case_id, body in bodies.items()},
     }
 
 
@@ -237,24 +263,18 @@ def check_plan_pair(standard, grounded):
 
 def pilot_requests(plan, *, partition="development"):
     verify_plan(plan, partition=partition)
-    observations = pilot_request_observations(
-        pilot_cases(partition), plan.get("handoff_policy"),
-        distractor_policy=plan.get("distractor_policy"),
+    bodies = pilot_request_bodies(
+        pilot_cases(partition),
+        plan["provider"],
+        plan["model"],
+        plan["condition"],
+        plan.get("output_token_cap"),
+        plan.get("handoff_policy"),
+        plan.get("distractor_policy"),
     )
-    return {
-        "version": 1,
-        "plan_sha256": digest(plan),
-        "bodies": {
-            case_id: request_body(
-                plan["provider"],
-                plan["model"],
-                observation,
-                plan["condition"],
-                plan.get("output_token_cap"),
-            )
-            for case_id, observation in observations.items()
-        },
-    }
+    if {case_id: digest(body) for case_id, body in bodies.items()} != plan["requests"]:
+        raise ValueError("Prepared pilot bodies differ from the capture plan")
+    return {"version": 1, "plan_sha256": digest(plan), "bodies": bodies}
 
 
 def check_disjoint_request_ids(standard, grounded):

@@ -20,8 +20,9 @@ from experiments.offline_transcripts import (
     read_json,
     read_json_bytes,
     request_body,
+    request_observation,
 )
-from experiments.request_projection_audit import audit_distractor_projection
+from experiments.request_projection_audit import audit_observation_projection
 from experiments.study_manifest import verify_manifest
 
 METHOD = "paired_family_and_model_counterbalance_v1"
@@ -127,10 +128,33 @@ def requests_for(schedule, cohort):
     return {"version": 1, "schedule_sha256": digest(schedule), "bodies": bodies}
 
 
+def audit_prepared_requests(schedule, cohort, payload):
+    handoff_policy = schedule.get("handoff_policy")
+    if handoff_policy is None:
+        return {}
+    bodies = payload["bodies"]
+    prepared, decoded, expected = {}, {}, {}
+    for slot in schedule["slots"]:
+        request = slot["request_sha256"]
+        if request not in decoded:
+            observation = request_observation(schedule["provider"], bodies[request])
+            decoded[request] = observation, digest(observation)
+        case_id = slot["case_id"]
+        observation, fingerprint = decoded[request]
+        if expected.setdefault(case_id, fingerprint) != fingerprint:
+            raise ValueError("Prepared observations differ across attempts for one case")
+        prepared.setdefault(case_id, observation)
+    if decoded.keys() != bodies.keys():
+        raise ValueError("Request payload includes unscheduled bodies")
+    return audit_observation_projection(
+        cohort, prepared, handoff_policy, schedule.get("distractor_policy")
+    )
+
+
 def prepare(manifest, cohort, plans, calibration, order_seed, destination):
     schedule = make_schedule(manifest, cohort, plans, calibration, order_seed)
     payload = requests_for(schedule, cohort)
-    projection = audit_distractor_projection(schedule, cohort, payload)
+    projection = audit_prepared_requests(schedule, cohort, payload)
     output = Path(destination)
     output.mkdir(mode=0o700, exist_ok=False)
     requests_path = output / "requests.json"
@@ -194,7 +218,7 @@ def audit(
     recorded = decode_json(requests_raw)
     if digest(recorded) != digest(payload):
         raise ValueError("Request file differs from the scheduled adapter bodies")
-    projection = audit_distractor_projection(rebuilt, cohort, recorded)
+    projection = audit_prepared_requests(rebuilt, cohort, recorded)
 
     attempts = {}
     failed = 0
