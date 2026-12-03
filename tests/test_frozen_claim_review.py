@@ -245,21 +245,25 @@ class FrozenClaimReviewTests(unittest.TestCase):
                 root = Path(tmp) / "review"
                 issue_review(manifest, cohort, plan, captures, calibration, root)
                 packet = (root / "reviewer/packet.json").read_bytes()
+                blank = (root / "reviewer/blank.json").read_bytes()
                 custodian = (root / "custody/custodian.json").read_bytes()
                 issued = (root / "custody/issue-receipt.json").read_bytes()
                 recorded = sha256(issued).hexdigest()
+                inputs = (manifest, cohort, plan, list(reversed(captures)), calibration)
+                materials = dict(
+                    issued=issued,
+                    issue_sha256=recorded,
+                    packet=packet,
+                    custodian=custodian,
+                )
                 with patch("secrets.token_bytes", side_effect=AssertionError("new key")):
-                    result = verify_issued_source(
-                        manifest,
-                        cohort,
-                        plan,
-                        reversed(captures),
-                        calibration,
-                        issued=issued,
-                        issue_sha256=recorded,
-                        packet=packet,
-                        custodian=custodian,
-                    )
+                    result = verify_issued_source(*inputs, **materials, blank=blank)
+                self.assertEqual(result["blank_sha256"], sha256(blank).hexdigest())
+                self.assertTrue(result["blank_file_checked"])
+                replay = verify_issued_source(*inputs, **materials)
+                self.assertEqual(replay, {**result, "blank_file_checked": False})
+                with self.assertRaisesRegex(ValueError, "Blank rating template bytes"):
+                    verify_issued_source(*inputs, **materials, blank=b"[]\n")
                 self.assertEqual(result["issue_receipt_sha256"], recorded)
                 self.assertEqual(result["response_counts"]["planned"], arm_count * 6)
                 self.assertEqual(result["claim_count"], arm_count * 8)
@@ -293,6 +297,12 @@ class FrozenClaimReviewTests(unittest.TestCase):
             )
 
         verify_repinned()
+        original_blank_sha256 = issue["blank_sha256"]
+        issue["blank_sha256"] = "0" * 64
+        with self.assertRaisesRegex(ValueError, "Blank rating template commitment"):
+            verify_repinned()
+        issue["blank_sha256"] = original_blank_sha256
+
         original_citation = packet["items"][0]["citations"][0]
         packet["items"][0]["citations"][0] = "E-" + "a" * 24
         with self.assertRaisesRegex(ValueError, "Issued packet differs"):

@@ -84,11 +84,12 @@ python -m experiments.frozen_claim_review verify-source "${study[@]}" \
   --arm private/grounded-plan.json private/grounded-transcript.json \
   --issue-receipt private/study-review/custody/issue-receipt.json ISSUE_RECEIPT_SHA256 \
   --packet private/study-review/reviewer/packet.json \
+  --blank private/study-review/reviewer/blank.json \
   --custodian private/study-review/custody/custodian.json \
   --out private/study-review-source.json
 ```
 
-The source check covers the exact selected trial, observation projection, claim predicates, citation aliases, machine judgments and planned or excluded slots. It uses no reference labels or rating files. Older issues without a recorded blinding key still support their original agreement workflow. Use the evaluator revision recorded by the manifest.
+The source check covers the selected trial, observation projection, claim predicates, citation aliases, machine judgments and planned or excluded slots. It also reconstructs the blank ratings template and checks its digest against the issue receipt. Pass `--blank` to verify the exact file intended for reviewers. The output records whether the file was checked. This command needs no reference labels or completed ratings. Older issues without a recorded blinding key still support their original agreement workflow. Use the evaluator revision recorded by the manifest.
 
 After the issuance receipt exists, give each authorized reviewer a separate copy of the two files under `reviewer/` and this guide. Keep the `custody/` directory and blinding key private. Record the two completed rating files separately before either reviewer sees the other's work. Use the receipt's file digests for comparison.
 

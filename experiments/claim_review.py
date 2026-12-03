@@ -2,6 +2,7 @@
 
 import argparse
 import hmac
+import json
 import secrets
 from datetime import timedelta
 from functools import partial
@@ -119,15 +120,23 @@ def prepare(plan, transcript, trial):
     return packet, custody
 
 
+def blank_ratings(packet):
+    return [
+        {"item": row["item"], "judgment": None, "rationale": ""}
+        for row in packet["items"]
+    ]
+
+
+def blank_ratings_bytes(packet):
+    """Reproduce the v1 template bytes written by write_packet_files."""
+    return (
+        json.dumps(blank_ratings(packet), indent=2, sort_keys=True) + "\n"
+    ).encode("utf-8")
+
+
 def write_packet_files(root, packet):
     write_json(root / "packet.json", packet)
-    write_json(
-        root / "blank.json",
-        [
-            {"item": row["item"], "judgment": None, "rationale": ""}
-            for row in packet["items"]
-        ],
-    )
+    write_json(root / "blank.json", blank_ratings(packet))
     return sha256((root / "packet.json").read_bytes()).hexdigest()
 
 

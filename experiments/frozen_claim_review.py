@@ -9,7 +9,12 @@ from hashlib import sha256
 from aegvanta_bench.__main__ import write_json
 from aegvanta_bench.annotation import REVIEW_SOURCES, staged_review_directory
 from aegvanta_bench.dataset import canonical, digest
-from experiments.claim_review import build_claim_packet, comparison, write_packet_files
+from experiments.claim_review import (
+    blank_ratings_bytes,
+    build_claim_packet,
+    comparison,
+    write_packet_files,
+)
 from experiments.frozen_observations import evidence_for_review
 from experiments.frozen_study import check_captures, load_observations
 from experiments.offline_transcripts import (
@@ -172,6 +177,7 @@ def verify_issued_source(
     issue_sha256,
     packet,
     custodian,
+    blank=None,
 ):
     """Rebuild the source projection using the issued packet's private blinding key."""
     if sha256(issued).hexdigest() != issue_sha256:
@@ -213,6 +219,12 @@ def verify_issued_source(
     )
     if canonical(decode_json(packet)) != canonical(rebuilt_packet):
         raise ValueError("Issued packet differs from the frozen sample and captures")
+    expected_blank = blank_ratings_bytes(rebuilt_packet)
+    blank_sha256 = sha256(expected_blank).hexdigest()
+    if issue["blank_sha256"] != blank_sha256:
+        raise ValueError("Blank rating template commitment differs from the rebuilt packet")
+    if blank is not None and blank != expected_blank:
+        raise ValueError("Blank rating template bytes differ from the rebuilt template")
     rebuilt_custody["packet_file_sha256"] = packet_sha256
     if canonical(custody) != canonical(rebuilt_custody):
         raise ValueError("Issued custody differs from the frozen sample and captures")
@@ -226,6 +238,8 @@ def verify_issued_source(
         "issue_receipt_sha256": issue_sha256,
         "packet_sha256": packet_sha256,
         "custodian_sha256": custodian_sha256,
+        "blank_sha256": blank_sha256,
+        "blank_file_checked": blank is not None,
         "trial": custody["trial"],
         "response_counts": custody["counts"],
         "claim_count": len(rebuilt_packet["items"]),
@@ -263,6 +277,7 @@ def main():
     issue.add_argument("--private-directory", required=True)
     for field in ("packet", "custodian", "out"):
         verify.add_argument(f"--{field}", required=True)
+    verify.add_argument("--blank", help="Verify the exact file supplied to reviewers")
     verify.add_argument(
         "--issue-receipt", nargs=2, required=True, metavar=("FILE", "RECORDED_SHA256")
     )
@@ -305,6 +320,7 @@ def main():
                     issue_sha256=issue_sha256,
                     packet=read_json_bytes(args.packet),
                     custodian=read_json_bytes(args.custodian),
+                    blank=read_json_bytes(args.blank) if args.blank is not None else None,
                 )
                 write_json(args.out, result)
         else:
