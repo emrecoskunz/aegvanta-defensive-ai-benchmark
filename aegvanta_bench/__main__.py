@@ -5,7 +5,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 from .dataset import CONFIG, pilot_cases
-from .ledger import record_usage
+from .ledger import decode_receipt, record_usage
 from .providers import PROMPTS
 from .run import OFFLINE, PARTITIONS, freeze_record, read_seed, report
 
@@ -102,7 +102,7 @@ def main():
                 args.repeats,
             )
         else:
-            receipt = json.loads(Path(args.receipt).read_text(encoding="utf-8"))
+            receipt = decode_receipt(Path(args.receipt).read_bytes())
             print("Estimated usage in USD:", record_usage(args.database, receipt))
             return
         write_json(args.out, data)

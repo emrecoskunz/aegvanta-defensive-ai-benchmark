@@ -1,5 +1,7 @@
 """Deterministic aggregate metrics. Undefined rates are encoded as JSON null."""
 
+from math import fsum
+
 from .dataset import LABELS
 
 
@@ -143,3 +145,27 @@ def summarize(rows):
             len(valid),
         ),
     }
+
+
+def stable_calibration_metrics(rows):
+    metrics = summarize(rows)
+    confidence = [[] for _ in metrics["calibration_bins"]]
+    squared_errors = []
+    for row in rows:
+        if row["valid"]:
+            value = row["confidence"]
+            confidence[min(9, int(value * 10))].append(value)
+            error = value - (row["truth"] == row["prediction"])
+            squared_errors.append(error * error)
+    for bucket, values in zip(metrics["calibration_bins"], confidence, strict=True):
+        bucket["mean_confidence"] = rate(fsum(values), bucket["count"])
+    metrics["top_label_brier"] = rate(fsum(squared_errors), metrics["confidence_n"])
+    metrics["top_label_ece"] = rate(
+        fsum(
+            abs(bucket["mean_confidence"] - bucket["accuracy"]) * bucket["count"]
+            for bucket in metrics["calibration_bins"]
+            if bucket["count"]
+        ),
+        metrics["confidence_n"],
+    )
+    return metrics
