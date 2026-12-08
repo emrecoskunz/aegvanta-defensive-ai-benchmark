@@ -313,6 +313,13 @@ def fixture_transcript(plan, *, partition="development"):
     return {"version": 1, "plan_sha256": digest(plan), "records": records}
 
 
+def scoring_text(raw):
+    """Preserve acquisition failures and skip parsing oversized completed answers."""
+    if raw is not None and len(raw) > MAX_OUTPUT_CHARS:
+        return ""
+    return raw
+
+
 def validate_transcript(plan, transcript):
     object_with_fields(transcript, {"version", "plan_sha256", "records"}, "transcript")
     if type(transcript["version"]) is not int or transcript["version"] != 1:
@@ -358,8 +365,8 @@ def validate_transcript(plan, transcript):
         is_response = record["status"] == "response"
         raw = record["output"]
         if is_response:
-            if not isinstance(raw, str) or len(raw) > MAX_OUTPUT_CHARS:
-                raise ValueError("Response payload must be bounded text")
+            if not isinstance(raw, str):
+                raise ValueError("Response payload must be text")
         elif record["status"] != "failed" or raw is not None:
             raise ValueError("Failed attempts must have no response payload")
         else:
@@ -378,7 +385,7 @@ def validate_transcript(plan, transcript):
                 raise ValueError("Duplicate provider request ID")
             provider_ids.add(request_id)
 
-        outcomes[key] = raw if is_response else ""
+        outcomes[key] = scoring_text(raw) if is_response else ""
 
     return outcomes, len(provider_ids), failed_attempts
 

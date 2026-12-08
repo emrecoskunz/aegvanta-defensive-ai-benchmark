@@ -7,6 +7,7 @@ from aegvanta_bench.providers import Baseline
 from experiments.capture_calibration import fit_capture
 from experiments.offline_transcripts import (
     ADAPTERS,
+    MAX_OUTPUT_CHARS,
     make_plan,
     normalize_capture,
     score_transcript,
@@ -97,6 +98,29 @@ class ProviderCaptureTests(unittest.TestCase):
                 self.assertEqual(result["invalid_outputs"], 1)
                 self.assertEqual(result["api_calls_this_command"], 0)
                 self.assertFalse(result["provider_origin_verified"])
+
+    def test_oversized_completed_output_is_invalid_only_for_its_slot(self):
+        for provider in ("openai", "anthropic"):
+            with self.subTest(provider=provider):
+                plan, capture = synthetic_capture(provider)
+                for index, size in enumerate((MAX_OUTPUT_CHARS, MAX_OUTPUT_CHARS + 1)):
+                    body = capture["records"][index]["response"]
+                    if provider == "openai":
+                        blocks = body["output"][-1]["content"]
+                    else:
+                        blocks = body["content"][-1:]
+                    length = sum(len(block["text"]) for block in blocks)
+                    blocks[-1]["text"] += " " * (size - length)
+
+                captured_digest = digest(capture)
+                transcript = normalize_capture(plan, capture)
+                self.assertEqual(digest(capture), captured_digest)
+                self.assertEqual(transcript["records"][1]["status"], "response")
+                self.assertEqual(len(transcript["records"][1]["output"]), MAX_OUTPUT_CHARS + 1)
+                report = score_transcript(plan, transcript)
+                self.assertEqual(report["metrics"]["cases"], 72)
+                self.assertEqual(report["metrics"]["invalid_outputs"], 1)
+                self.assertEqual(report["failed_attempts"], 0)
 
     def test_openai_scoring_uses_only_final_text(self):
         plan, capture = synthetic_capture("openai")

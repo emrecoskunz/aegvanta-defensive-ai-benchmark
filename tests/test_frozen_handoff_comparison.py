@@ -12,7 +12,7 @@ from experiments.frozen_observations import (
     SYNTHETIC_HANDOFFS,
 )
 from experiments.frozen_study import load_observations, make_plan, study_request_observations
-from experiments.offline_transcripts import normalize_capture_records
+from experiments.offline_transcripts import MAX_OUTPUT_CHARS, normalize_capture_records
 from experiments.study_budget import plan_study
 from test_frozen_acquisition import fixture_journal
 from test_frozen_study import build_fixture, saved_capture
@@ -56,7 +56,7 @@ def fixture(profile, distractor_policy, *, shifted_losses=False):
             if condition == "standard":
                 failed.update(status="failed", output=None)
             else:
-                failed["output"] = "malformed fixture"
+                failed["output"] = failed["output"].ljust(MAX_OUTPUT_CHARS + 1)
         captures.append((plan, transcript))
     schedule = make_schedule(manifest, cohort, [plan for plan, _ in captures], calibration, 604)
     request_bytes = canonical(requests_for(schedule, cohort))

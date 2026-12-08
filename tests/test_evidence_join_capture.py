@@ -25,7 +25,7 @@ from experiments.evidence_join_capture import (
     verify_plan,
 )
 from experiments.evidence_join_controls import DESIGN, HANDOFF_DESIGN, HANDOFFS
-from experiments.offline_transcripts import make_plan, normalize_capture, pilot_requests
+from experiments.offline_transcripts import MAX_OUTPUT_CHARS, make_plan, normalize_capture, pilot_requests
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -364,6 +364,17 @@ class EvidenceJoinCaptureTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.controls = load_controls(ROOT)
+
+    def test_oversized_completed_capture_keeps_its_slot(self):
+        plan, capture = arm(self.controls, "anthropic", "grounded")
+        first = capture["records"][0]
+        text = first["response"]["content"][0]["text"]
+        first["response"]["content"][0]["text"] = text.ljust(MAX_OUTPUT_CHARS + 1)
+        scored, _, _ = score_capture(self.controls, *sealed(plan, capture))
+        result = scored[first["trial"], first["case_id"]]
+        self.assertFalse(result["valid"])
+        self.assertFalse(result["acquisition_failed"])
+        self.assertEqual(len(scored), len(capture["records"]))
 
     def test_saved_handoff_crossover_replays_both_adapter_shapes(self):
         controls = load_controls(ROOT, HANDOFF_DESIGN)

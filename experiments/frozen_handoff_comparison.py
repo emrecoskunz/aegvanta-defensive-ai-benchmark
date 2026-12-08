@@ -18,6 +18,7 @@ from experiments.offline_transcripts import (
     read_json,
     read_json_bytes,
     request_observation,
+    scoring_text,
 )
 from experiments.paired_comparison import deltas, paired_intervals, summarize_blocks
 from experiments.study_manifest import check_manifest_digest, verify_manifest
@@ -170,7 +171,8 @@ def report_study(
     records = defaultdict(dict)
     for plan, transcript in captures:
         records[plan["model"]][plan["condition"]] = {
-            (row["trial"], row["case_id"]): row["output"] for row in transcript["records"]
+            (row["trial"], row["case_id"]): scoring_text(row["output"])
+            for row in transcript["records"]
         }
     repeats = manifest["design"]["repeats"]
     return {

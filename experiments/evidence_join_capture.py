@@ -37,6 +37,7 @@ from experiments.offline_transcripts import (
     read_json,
     read_json_bytes,
     request_body,
+    scoring_text,
     validate_output_token_cap,
 )
 from experiments.paired_comparison import deltas, paired_intervals, summarize_blocks
@@ -167,7 +168,7 @@ def score_capture(controls, plan, raw, recorded_sha256):
     scored = {}
     for row in transcript["records"]:
         slot = row["trial"], row["case_id"]
-        result = adjudicate(by_id[row["case_id"]], row["output"])
+        result = adjudicate(by_id[row["case_id"]], scoring_text(row["output"]))
         result["acquisition_failed"] = row["status"] == "failed"
         scored[slot] = result
     return scored, transcript, response_ids(capture)
