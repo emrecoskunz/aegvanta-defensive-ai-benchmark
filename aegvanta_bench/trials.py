@@ -5,7 +5,21 @@ from collections import defaultdict
 from math import ceil, floor
 
 
-def cluster_intervals(trials, draws=2000, seed=604):
+DEFAULT_DRAWS = 2000
+DEFAULT_SEED = 604
+
+
+def percentile_interval(values):
+    if not values:
+        return None
+    values = sorted(values)
+    return [
+        values[floor(0.025 * (len(values) - 1))],
+        values[ceil(0.975 * (len(values) - 1))],
+    ]
+
+
+def cluster_intervals(trials, draws=DEFAULT_DRAWS, seed=DEFAULT_SEED):
     # Repeated runs and matched variants stay together when a family is resampled.
     groups = defaultdict(lambda: [0, 0, 0, 0])
     for rows in trials:
@@ -26,15 +40,6 @@ def cluster_intervals(trials, draws=2000, seed=604):
         if sums[3]:
             unsupported.append(sums[2] / sums[3])
 
-    def ci(values):
-        if not values:
-            return None
-        values.sort()
-        return [
-            values[floor(0.025 * (len(values) - 1))],
-            values[ceil(0.975 * (len(values) - 1))],
-        ]
-
     return {
         "method": "family_block_percentile",
         "level": 0.95,
@@ -42,7 +47,7 @@ def cluster_intervals(trials, draws=2000, seed=604):
         "draws": draws,
         "families": len(units),
         "trial_count": len(trials),
-        "accuracy": ci(acc),
-        "unsupported_assertion_rate": ci(unsupported),
+        "accuracy": percentile_interval(acc),
+        "unsupported_assertion_rate": percentile_interval(unsupported),
         "defined_assertion_draws": len(unsupported),
     }
