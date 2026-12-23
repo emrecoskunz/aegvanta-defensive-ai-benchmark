@@ -4,6 +4,8 @@ import json
 import sqlite3
 from decimal import Decimal
 
+from .usage_amounts import nonnegative_decimal, receipt_cost
+
 FUNDING = {
     "openai_codex_fund": "openai",
     "openai_cybersecurity_grant": "openai",
@@ -12,8 +14,38 @@ FUNDING = {
 }
 
 
+def decode_receipt(payload):
+    def unique_fields(pairs):
+        fields = dict(pairs)
+        if len(fields) != len(pairs):
+            raise ValueError("Duplicate receipt field")
+        return fields
+
+    def invalid_constant(_):
+        raise ValueError("Nonfinite receipt value")
+
+    return json.loads(
+        payload,
+        parse_float=Decimal,
+        object_pairs_hook=unique_fields,
+        parse_constant=invalid_constant,
+    )
+
+
+def encode_decimal(value):
+    if not isinstance(value, Decimal) or not value.is_finite():
+        raise ValueError("Receipt contains an unsupported JSON value")
+    # Retain the original ledger representation for ordinary numeric tariffs.
+    approximate = float(value)
+    if Decimal(str(approximate)) == value:
+        return approximate
+    return str(value)
+
+
 def record_usage(database, receipt):
     """Import a metering receipt after an authorized call; no calls are made here."""
+    if not isinstance(receipt, dict):
+        raise ValueError("Usage receipt must be an object")
     provider, program = receipt["provider"], receipt["program"]
     if (
         provider not in ("openai", "anthropic")
@@ -24,29 +56,13 @@ def record_usage(database, receipt):
     for field in ("request_id", "model", "pricing_reference"):
         if not isinstance(receipt[field], str) or not receipt[field].strip():
             raise ValueError("Missing receipt identifier, model or pricing reference")
-    total = Decimal(0)
-    lines = receipt["line_items"]
-    if not isinstance(lines, list) or not lines:
-        raise ValueError("Missing usage line items")
-    # Keep provider-reported classes (including cache reads/writes) disjoint.
-    kinds = set()
-    for item in lines:
-        tokens = item["tokens"]
-        price = Decimal(str(item["usd_per_million"]))
-        if (
-            type(tokens) != int
-            or tokens < 0
-            or not price.is_finite()
-            or price < 0
-            or not isinstance(item["kind"], str)
-            or not item["kind"].strip()
-            or item["kind"] in kinds
-        ):
-            raise ValueError("Invalid or duplicate usage bucket")
-        kinds.add(item["kind"])
-        total += Decimal(tokens) * price / Decimal(1_000_000)
+    total = receipt_cost(receipt["line_items"])
     payload = json.dumps(
-        receipt, sort_keys=True, separators=(",", ":"), allow_nan=False
+        receipt,
+        sort_keys=True,
+        separators=(",", ":"),
+        allow_nan=False,
+        default=encode_decimal,
     )
     db = sqlite3.connect(database, timeout=15)
     try:
@@ -65,13 +81,22 @@ def record_usage(database, receipt):
                     payload,
                 ),
             )
-            existing = db.execute(
-                "SELECT receipt FROM usage WHERE provider=? AND request_id=?",
+            experiment, recorded_program, estimate, saved_payload = db.execute(
+                "SELECT experiment, program, usd_estimate, receipt FROM usage"
+                " WHERE provider=? AND request_id=?",
                 (provider, receipt["request_id"]),
-            ).fetchone()[0]
-            if existing != payload:
+            ).fetchone()
+            if (experiment, recorded_program, saved_payload) != (
+                provider,
+                program,
+                payload,
+            ):
                 raise ValueError(
                     "Request already recorded with different attribution or usage"
+                )
+            if nonnegative_decimal(estimate) != total:
+                raise ValueError(
+                    "Request already recorded with a different gross estimate"
                 )
     finally:
         db.close()

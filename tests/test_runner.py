@@ -1,6 +1,7 @@
 import json
 import socket
 import unittest
+from fractions import Fraction
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -99,6 +100,31 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(operating_point(rows, 1.0)["coverage"], 0.25)
         self.assertIsNone(fit_threshold([rows[1]]))
         self.assertIsNone(summarize([rows[-1]])["unsupported_assertion_rate"])
+
+    def test_pilot_report_aggregates_repeated_confidence_with_stable_sums(self):
+        result = report("pilot", "development", "baseline", "grounded", repeats=2)
+        expected_error = 1.0 - 0.95
+
+        def repeated_mean(value, count):
+            return float(Fraction.from_float(value) * count) / count
+
+        for metrics in (
+            result["metrics"],
+            result["additional_trials"][0]["metrics"],
+            *result["per_variant"].values(),
+        ):
+            confidence = metrics["calibration_bins"][9]
+            count = metrics["cases"]
+            self.assertEqual(confidence["count"], count)
+            expected_mean = repeated_mean(0.95, count)
+            self.assertEqual(confidence["mean_confidence"], expected_mean)
+            self.assertEqual(
+                metrics["top_label_ece"], repeated_mean(1.0 - expected_mean, count)
+            )
+            self.assertEqual(
+                metrics["top_label_brier"],
+                repeated_mean(expected_error * expected_error, count),
+            )
 
     def test_usage_idempotency_and_attribution_across_programs(self):
         with TemporaryDirectory() as tmp:

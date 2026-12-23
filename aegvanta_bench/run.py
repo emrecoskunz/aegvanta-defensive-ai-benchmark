@@ -9,7 +9,13 @@ from pathlib import Path
 from . import __version__
 from .dataset import CONFIG, VARIANTS, allocation, digest, pilot_cases, render
 from .evidence import adjudicate
-from .metrics import fit_threshold, operating_point, paired_outcomes, summarize
+from .metrics import (
+    fit_threshold,
+    operating_point,
+    paired_outcomes,
+    stable_calibration_metrics,
+    summarize,
+)
 from .providers import PROMPTS, Baseline, Mock
 from .trials import cluster_intervals
 
@@ -106,12 +112,13 @@ def report(
     )
     trials = [evaluate(cases, OFFLINE[provider](), condition) for _ in range(repeats)]
     rows = trials[0]
+    score = stable_calibration_metrics if profile == "pilot" else summarize
     return {
         "benchmark_version": __version__,
         "first_trial": 1,
         "trial_count": repeats,
         "additional_trials": [
-            {"trial": i, "metrics": summarize(t), "rows": t}
+            {"trial": i, "metrics": score(t), "rows": t}
             for i, t in enumerate(trials[1:], 2)
         ],
         "cluster_intervals": cluster_intervals(trials),
@@ -139,10 +146,10 @@ def report(
             "max_empirical_risk": 0.1,
             "evaluation": operating_point(rows, threshold),
         },
-        "metrics": summarize(rows),
+        "metrics": score(rows),
         "paired_outcomes": paired_outcomes(rows),
         "per_variant": {
-            v: summarize([r for r in rows if r["variant"] == v]) for v in VARIANTS
+            v: score([r for r in rows if r["variant"] == v]) for v in VARIANTS
         },
         "rows": rows,
     }

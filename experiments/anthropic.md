@@ -11,3 +11,6 @@
 | Results | Held-out and real-model evaluations pending |
 
 The 30-family pilot is common offline infrastructure. Its cost is unallocated. Use the Anthropic program and experiment keys only for receipts attributable to this study. Store private approval references outside the public repository.
+
+Use the [prospective budget planner](../docs/study-budget.md) to derive the counts from the public design before adding dated resource assumptions.
+Use a separate [provider study manifest](../docs/study-manifest.md) for the two prompt conditions of each registered Claude model.

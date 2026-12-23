@@ -1,0 +1,343 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-__REVIEW_SCRIPT_SHA256__'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  <title>Blinded case review</title>
+  <style>
+    :root { color-scheme: light; font: 16px/1.55 system-ui, sans-serif; color: #17243a; background: #f3f6fa; }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    [hidden] { display: none !important; }
+    header { background: #142a47; color: #fff; padding: 1.6rem max(1rem, calc((100% - 70rem) / 2)); }
+    h1, h2, p { margin: 0; }
+    h1 { font-size: 1.7rem; line-height: 1.2; }
+    header p { margin-top: .5rem; color: #ddedff; }
+    main { max-width: 72rem; margin: 0 auto; padding: 1.2rem 1rem 2rem; }
+    nav, .actions { display: flex; align-items: center; gap: .65rem; flex-wrap: wrap; }
+    nav, details, .actions { margin-bottom: 1rem; }
+    details { border: 1px solid #aebcd0; padding: .65rem .85rem; background: #fff; border-radius: .5rem; }
+    summary { cursor: pointer; font-weight: 650; }
+    details ol, details ul { margin: .55rem 0; padding-left: 1.3rem; }
+    .panels { display: grid; grid-template-columns: 1.5fr 1fr; gap: 1rem; margin-bottom: 1rem; align-items: start; }
+    section { background: #fff; border: 1px solid #c8d3e1; border-radius: .6rem; padding: 1rem; min-width: 0; }
+    h2 { font-size: 1.17rem; margin-bottom: .25rem; }
+    #control { color: #394f6c; margin-bottom: .75rem; }
+    #records { display: grid; gap: .75rem; }
+    .record { border: 1px solid #c8d3e1; border-radius: .4rem; padding: .64rem; min-width: 0; }
+    .record.cited { border-left: .3rem solid #164375; }
+    #claim { margin-bottom: .75rem; padding: .55rem .75rem; background: #edf3fa; border-radius: .35rem; overflow-wrap: anywhere; }
+    #claim-citations { padding-left: 1.3rem; margin: .3rem 0; }
+    .record label { display: flex; align-items: start; gap: .4rem; }
+    .record input { margin-top: .35rem; min-width: 1rem; }
+    .record code { overflow-wrap: anywhere; }
+    dl { margin: .45rem 0 0; font-size: .9rem; }
+    dl div { display: grid; grid-template-columns: 8em minmax(0,1fr); gap: .3rem; }
+    dt { color: #3a516f; }
+    dd { margin: 0; overflow-wrap: anywhere; }
+    .field { margin: .8rem 0 0; display: grid; gap: .3rem; }
+    label { font-weight: 625; }
+    select, textarea, button { font: inherit; color: inherit; }
+    select, textarea { border: 1px solid #657b99; background: #fff; border-radius: .35rem; padding: .45rem .55rem; width: 100%; }
+    nav select { width: auto; max-width: 100%; }
+    textarea { resize: vertical; }
+    button { background: #fff; border: 1px solid #657b99; border-radius: .35rem; min-height: 2.5rem; padding: .3rem .7rem; cursor: pointer; }
+    button:disabled { opacity: .52; cursor: default; }
+    #export { background: #164375; border-color: #164375; color: #fff; }
+    :focus-visible { outline: 3px solid #2167bb; outline-offset: 3px; }
+    #status { min-height: 1.55em; color: #344f6c; }
+    #status.error { color: #8a2219; }
+    @media (max-width: 52rem) { .panels { grid-template-columns: minmax(0,1fr); } }
+  </style>
+</head>
+<body>
+  <header>
+    <h1 id="review-title">Blinded case review</h1>
+    <p id="progress" role="status"></p>
+  </header>
+  <main>
+    <noscript>Enable JavaScript for this local form, or complete blank.json manually.</noscript>
+    <details>
+      <summary>Evidence rubric</summary>
+      <ol id="case-rubric">
+        <li>Windows 4624 records a successful sign-in. Windows 4625 records a failed sign-in.</li>
+        <li>Match the named control, actor, host, logon type and time. The control window includes the start and excludes the end.</li>
+        <li>Cite the sign-in and applicable control for a decisive rating. Cite the sign-in and explain the missing or conflicting link when evidence is insufficient.</li>
+        <li>Rate whether the account was compromised separately. A call to investigate does not by itself establish compromise.</li>
+      </ol>
+      <ul id="claim-rubric" hidden>
+        <li>Assess only what the cited records establish. Other records provide context.</li>
+        <li><strong>Supported</strong> means the citations establish the claim.</li>
+        <li><strong>Contradicted</strong> means the citations establish an incompatible fact.</li>
+        <li><strong>Unestablished</strong> means a necessary link is unresolved. An absent citation cannot supply evidence.</li>
+      </ul>
+    </details>
+    <nav id="navigation" aria-label="Cases">
+      <label id="assignment-label" for="case-select">Case</label>
+      <select id="case-select"></select>
+      <button type="button" id="previous">Previous</button>
+      <button type="button" id="next">Next</button>
+    </nav>
+    <div id="review-panels" class="panels">
+      <section aria-labelledby="evidence-title">
+        <h2 id="evidence-title">Evidence and citations</h2>
+        <div id="claim" hidden>
+          <strong id="claim-predicate"></strong>
+          <ul id="claim-citations"></ul>
+        </div>
+        <p id="control"></p>
+        <div id="records"></div>
+      </section>
+      <section aria-labelledby="rating-title">
+        <h2 id="rating-title">Rating</h2>
+        <div class="field">
+          <label id="decision-label" for="decision">Triage decision</label>
+          <select id="decision"></select>
+        </div>
+        <div id="compromise-field" class="field">
+          <label for="compromise">The account was compromised</label>
+          <select id="compromise"></select>
+        </div>
+        <div class="field">
+          <label id="rationale-label" for="rationale">Reasoning for both ratings</label>
+          <textarea id="rationale" rows="7"></textarea>
+        </div>
+      </section>
+    </div>
+    <div id="review-actions" class="actions">
+      <button type="button" id="save-draft">Save draft</button>
+      <button type="button" id="open-draft">Open draft</button>
+      <input type="file" id="draft" accept=".json,application/json" hidden>
+      <button type="button" id="export">Download ratings</button>
+    </div>
+    <p id="status" role="status"></p>
+  </main>
+  <script id="review-data" type="application/json">__REVIEW_PAYLOAD__</script>
+  <script id="review-client">
+    "use strict";
+    const input = JSON.parse(document.getElementById("review-data").textContent);
+    const ui = id => document.getElementById(id);
+    const pretty = value => value.replaceAll("_", " ");
+    const option = (value, text) => new Option(text, value);
+    const claimMode = Array.isArray(input.claim_ratings);
+    const draftVersion = input.adjudication ? 2 : 1;
+    const assignments = claimMode
+      ? input.items.map(row => ({...input.observations[row.observation], ...row}))
+      : input.cases;
+    const fields = claimMode
+      ? [["judgment", ui("decision"), input.claim_ratings]]
+      : [["decision", ui("decision"), input.decisions],
+         ["compromise_claim", ui("compromise"), input.compromise_ratings]];
+    const indices = new Map(assignments.map((row, index) => [row.item, index]));
+    let ratings = assignments.map(row => ({
+      item: row.item,
+      ...Object.fromEntries(fields.map(([key]) => [key, null])),
+      ...(!claimMode ? {evidence_ids: []} : {}),
+      rationale: "",
+    }));
+    let current = 0;
+
+    if (claimMode) {
+      document.title = ui("review-title").textContent = "Blinded semantic review";
+      ui("case-rubric").hidden = true;
+      ui("claim-rubric").hidden = false;
+      ui("navigation").setAttribute("aria-label", "Claims");
+      ui("assignment-label").textContent = "Claim";
+      ui("decision-label").textContent = "Semantic judgment";
+      ui("rationale-label").textContent = "Reasoning for the judgment";
+      ui("compromise-field").hidden = true;
+      ui("claim").hidden = false;
+      if (input.adjudication) {
+        document.title = ui("review-title").textContent = "Blinded claim adjudication";
+        const note = document.createElement("li");
+        note.textContent = "Choose unresolved when you cannot apply the rubric. Use unestablished when the cited records leave the claim unproven without directly contradicting it.";
+        ui("claim-rubric").append(note);
+      }
+    }
+    for (const [key, control, values] of fields) {
+      control.replaceChildren(option("", "Choose a rating"), ...values.map(value => option(value, pretty(value))));
+      control.addEventListener("change", () => {
+        ratings[current][key] = control.value || null;
+        progress();
+      });
+    }
+    ui("case-select").replaceChildren(...assignments.map((row, index) => option(index, String(index + 1) + " · " + row.item)));
+
+    function complete(rating) {
+      return Boolean(fields.every(([key]) => rating[key]) && rating.rationale.trim() &&
+        (claimMode || rating.evidence_ids.length));
+    }
+
+    function progress() {
+      const units = claimMode ? " claims complete" : " cases complete";
+      ui("progress").textContent = ratings.filter(complete).length + " of " + ratings.length + units;
+    }
+
+    function status(message, error = false) {
+      ui("status").textContent = message;
+      ui("status").classList.toggle("error", error);
+    }
+
+    function recordView(event, row, rating) {
+      const record = document.createElement("article");
+      record.className = "record";
+      const name = document.createElement("span");
+      const id = document.createElement("code");
+      id.textContent = event.id;
+      let details;
+      if (event.source === "windows") {
+        name.append("Windows " + event.win.system.eventID + " · ", id);
+        details = [
+          ["Actor", event.win.eventdata.targetUserName], ["Host", event.win.system.computer],
+          ["Logon type", event.win.eventdata.logonType],
+        ];
+      } else {
+        name.append("Wazuh " + pretty(event.data.control) + " · ", id);
+        const {actor, host, logon_type, control, valid_from, valid_until, ...state} = event.data;
+        const [stateName, stateValue] = Object.entries(state)[0];
+        details = [
+          ["Actor", actor], ["Host", host], ["Logon type", logon_type],
+          [pretty(stateName), stateValue], ["Valid from", valid_from], ["Valid until", valid_until],
+        ];
+      }
+      const citation = document.createElement(claimMode ? "strong" : "label");
+      if (claimMode) {
+        const cited = row.citations.includes(event.id);
+        record.classList.toggle("cited", cited);
+        name.append(cited ? " · Cited record" : " · Context only");
+      } else {
+        const check = document.createElement("input");
+        check.type = "checkbox";
+        check.value = event.id;
+        check.checked = rating.evidence_ids.includes(event.id);
+        check.addEventListener("change", () => {
+          rating.evidence_ids = [...ui("records").querySelectorAll("input:checked")].map(el => el.value);
+          progress();
+        });
+        citation.append(check);
+      }
+      citation.append(name);
+      const list = document.createElement("dl");
+      for (const [label, value] of [["Timestamp", event.timestamp], ...details]) {
+        const row = document.createElement("div");
+        const term = document.createElement("dt");
+        const definition = document.createElement("dd");
+        term.textContent = label;
+        definition.textContent = value;
+        row.append(term, definition);
+        list.append(row);
+      }
+      record.append(citation, list);
+      return record;
+    }
+
+    function show(index) {
+      current = index;
+      const row = assignments[index];
+      const rating = ratings[index];
+      ui("case-select").value = index;
+      ui("control").textContent = "Control in scope · " + pretty(row.control);
+      ui("records").replaceChildren(...row.evidence.map(event => recordView(event, row, rating)));
+      if (claimMode) {
+        ui("claim-predicate").textContent = "Claim · " + pretty(row.predicate);
+        ui("claim-citations").replaceChildren(...row.citations.map(alias => {
+          const entry = document.createElement("li");
+          const available = row.evidence.some(event => event.id === alias);
+          entry.textContent = alias + (available ? " · present" : " · absent from the observation");
+          return entry;
+        }));
+      }
+      for (const [key, control] of fields) control.value = rating[key] ?? "";
+      ui("rationale").value = rating.rationale;
+      ui("previous").disabled = index === 0;
+      ui("next").disabled = index === ratings.length - 1;
+      progress();
+    }
+
+    ui("rationale").addEventListener("input", () => {
+      ratings[current].rationale = ui("rationale").value;
+      progress();
+    });
+    ui("case-select").addEventListener("change", event => show(Number(event.target.value)));
+    ui("previous").addEventListener("click", () => show(current - 1));
+    ui("next").addEventListener("click", () => show(current + 1));
+
+    function download(filename, value) {
+      const url = URL.createObjectURL(new Blob([JSON.stringify(value, null, 2) + "\n"], {type: "application/json"}));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = filename;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    function readDraft(draft) {
+      if (draft?.version !== draftVersion || draft.packet_sha256 !== input.packet_sha256 ||
+          !Array.isArray(draft.ratings) || draft.ratings.length !== ratings.length) {
+        throw new Error("Choose a draft saved from this issued packet.");
+      }
+      const restored = new Map();
+      for (const row of draft.ratings) {
+        const index = indices.get(row?.item);
+        if (index === undefined || restored.has(index) ||
+            fields.some(([key, , values]) => row[key] !== null && !values.includes(row[key])) ||
+            typeof row.rationale !== "string") {
+          throw new Error("The draft contains an invalid rating.");
+        }
+        if (!claimMode && (!Array.isArray(row.evidence_ids) ||
+            new Set(row.evidence_ids).size !== row.evidence_ids.length ||
+            !row.evidence_ids.every(id => assignments[index].evidence.some(event => event.id === id)))) {
+          throw new Error("The draft contains an invalid case rating or citation.");
+        }
+        restored.set(index, {
+          item: row.item,
+          ...Object.fromEntries(fields.map(([key]) => [key, row[key]])),
+          ...(!claimMode ? {evidence_ids: row.evidence_ids} : {}),
+          rationale: row.rationale,
+        });
+      }
+      return ratings.map((_, index) => restored.get(index));
+    }
+
+    ui("save-draft").addEventListener("click", () => {
+      download("review-draft.json", {version: draftVersion, packet_sha256: input.packet_sha256, ratings});
+      status("Draft downloaded.");
+    });
+    ui("open-draft").addEventListener("click", () => ui("draft").click());
+    ui("draft").addEventListener("change", async () => {
+      const file = ui("draft").files[0];
+      ui("draft").value = "";
+      if (!file) return;
+      try {
+        ratings = readDraft(JSON.parse(await file.text()));
+        show(current);
+        status("Draft restored.");
+      } catch (error) {
+        status(error instanceof SyntaxError ? "Select a valid JSON draft." : error.message, true);
+      }
+    });
+    ui("export").addEventListener("click", () => {
+      const missing = ratings.findIndex(rating => !complete(rating));
+      if (missing !== -1) {
+        show(missing);
+        ui("case-select").focus();
+        const message = claimMode
+          ? "Choose a semantic judgment and enter your reasoning."
+          : "Complete both ratings, choose at least one citation and enter your reasoning.";
+        status(message, true);
+        return;
+      }
+      download("ratings.json", ratings);
+      status("Ratings downloaded. Return the file privately to the coordinator.");
+    });
+    if (assignments.length) {
+      show(0);
+    } else {
+      for (const id of ["navigation", "review-panels", "review-actions"]) ui(id).hidden = true;
+      progress();
+      status("This packet has no claims to rate.");
+    }
+  </script>
+</body>
+</html>
