@@ -1,4 +1,6 @@
 import json
+import subprocess
+import sys
 import unittest
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
@@ -15,6 +17,7 @@ from experiments.offline_transcripts import fixture_transcript, make_plan
 from experiments.study_budget import plan_study
 from experiments.study_manifest import (
     build_manifest,
+    check_manifest_digest,
     check_separation,
     observation_contents,
     verify_manifest,
@@ -435,3 +438,34 @@ class StudyManifestTests(unittest.TestCase):
         sources[1] = plan, transcript, fit_capture(plan, transcript)
         with self.assertRaisesRegex(ValueError, "reuse a provider request ID"):
             build_manifest(settings, sources)
+
+    def test_check_manifest_digest_and_cli_reject_non_object_manifests(self):
+        for bad in ([], "manifest", 123, None, {}):
+            with self.subTest(bad=bad):
+                with self.assertRaisesRegex(ValueError, "JSON object"):
+                    check_manifest_digest(bad)
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            bad_manifest = root / "bad.json"
+            bad_manifest.write_text("[]", encoding="utf-8")
+            output = root / "separation.json"
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "experiments.study_manifest",
+                    "check-separation",
+                    "--openai",
+                    str(bad_manifest),
+                    "--anthropic",
+                    str(bad_manifest),
+                    "--out",
+                    str(output),
+                ],
+                cwd=Path(__file__).resolve().parents[1],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertNotIn("Traceback", result.stderr)
+            self.assertFalse(output.exists())
