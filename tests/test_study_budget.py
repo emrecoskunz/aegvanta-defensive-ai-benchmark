@@ -1,5 +1,9 @@
+import subprocess
+import sys
 import unittest
 from decimal import Decimal, localcontext
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from experiments.study_budget import estimate_cost, plan_study
@@ -138,3 +142,29 @@ class StudyBudgetTests(unittest.TestCase):
                 assumptions["models"][openai[0]][field] = value
                 with self.assertRaises(ValueError):
                     plan_study("openai", assumptions)
+
+    def test_cli_reports_deeply_nested_assumptions_with_exit_code_two(self):
+        root = Path(__file__).resolve().parents[1]
+        with TemporaryDirectory() as tmp:
+            assumptions = Path(tmp) / "assumptions.json"
+            out = Path(tmp) / "budget.json"
+            assumptions.write_bytes(b'{"a":' * 20000 + b"1" + b"}" * 20000)
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "experiments.study_budget",
+                    "--profile",
+                    "openai",
+                    "--assumptions",
+                    str(assumptions),
+                    "--out",
+                    str(out),
+                ],
+                cwd=root,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertFalse(out.exists())
+            self.assertNotIn("Traceback", result.stderr)

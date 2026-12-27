@@ -1,8 +1,12 @@
 import json
+import subprocess
+import sys
 import unittest
 from collections import Counter
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from aegvanta_bench.dataset import digest
@@ -212,3 +216,28 @@ class HandoffDiagnosticTests(unittest.TestCase):
             all_failed["scheduled_change_rate_bounds"],
             {"scheduled_pairs": 24, "unresolved_pairs": 24, "lower": 0.0, "upper": 1.0},
         )
+
+    def test_cli_reports_deeply_nested_json_with_exit_code_two(self):
+        root = Path(__file__).resolve().parents[1]
+        with TemporaryDirectory() as tmp:
+            plan_path = Path(tmp) / "plan.json"
+            out = Path(tmp) / "requests.json"
+            plan_path.write_bytes(b'{"a":' * 20000 + b"1" + b"}" * 20000)
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "experiments.handoff_diagnostic",
+                    "requests",
+                    "--plan",
+                    str(plan_path),
+                    "--out",
+                    str(out),
+                ],
+                cwd=root,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertFalse(out.exists())
+            self.assertNotIn("Traceback", result.stderr)
