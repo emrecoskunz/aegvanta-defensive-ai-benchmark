@@ -230,3 +230,33 @@ class LedgerIntegrityTests(unittest.TestCase):
         entry["line_items"][0]["usd_per_million"] = "1e-5000"
         self.assertEqual(self.meter(json.dumps(entry)).returncode, 2)
         self.assertFalse(self.first.exists())
+
+    def test_meter_reports_sqlite_errors_with_exit_code_two(self):
+        source = self.folder / "receipt.json"
+        source.write_text(json.dumps(receipt("sqlite-error")), encoding="utf-8")
+        corrupt = self.folder / "corrupt.sqlite"
+        corrupt.write_text("not a sqlite database", encoding="utf-8")
+        for label, database in (
+            ("missing_parent", self.folder / "missing" / "usage.sqlite"),
+            ("corrupt_db", corrupt),
+        ):
+            with self.subTest(case=label):
+                result = subprocess.run(
+                    [
+                        sys.executable,
+                        "-m",
+                        "aegvanta_bench",
+                        "meter",
+                        "--receipt",
+                        str(source),
+                        "--database",
+                        str(database),
+                    ],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertIn("aegvanta-bench:", result.stderr)
+                self.assertNotIn("Traceback", result.stderr)
+
