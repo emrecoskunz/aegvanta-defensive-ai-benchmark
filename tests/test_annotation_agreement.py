@@ -344,3 +344,64 @@ class AnnotationAgreementTests(unittest.TestCase):
                 review_receipt(paths, updated, "synthetic_fixture")
             with self.assertRaisesRegex(ValueError, "separate rating files"):
                 review_receipt({**paths, "second": paths["first"]}, updated, "synthetic_fixture")
+
+    def test_issue_and_score_cli_handle_errors_and_reject_duplicate_keys(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            existing = root / "existing"
+            existing.mkdir()
+            reissue = self.annotation_cli("issue", existing)
+            self.assertEqual(reissue.returncode, 2)
+            self.assertNotIn(b"Traceback", reissue.stderr)
+
+            bundle = root / "bundle"
+            created = self.annotation_cli("issue", bundle)
+            self.assertEqual(created.returncode, 0, created.stderr)
+
+            key_path = bundle / "custodian-key.json"
+            key = json.loads(key_path.read_bytes())
+            ratings = [
+                {
+                    "item": item,
+                    "decision": meta["decision"],
+                    "evidence_ids": meta["required_ids"],
+                    "rationale": "synthetic rating",
+                    "compromise_claim": "unestablished",
+                }
+                for item, meta in key.items()
+            ]
+            ratings_path = root / "ratings.json"
+            ratings_path.write_bytes(json.dumps(ratings).encode("utf-8"))
+
+            scored = self.annotation_cli("score", key_path, ratings_path)
+            self.assertEqual(scored.returncode, 0, scored.stderr)
+            self.assertEqual(len(json.loads(scored.stdout)), len(key))
+
+            dup_ratings = root / "dup-ratings.json"
+            dup_ratings.write_bytes(
+                ratings_path.read_bytes().replace(
+                    b'"decision":', b'"decision":"benign","decision":', 1
+                )
+            )
+            dup_key = root / "dup-key.json"
+            dup_key.write_bytes(
+                key_path.read_bytes().replace(
+                    b'"decision":', b'"decision":"benign","decision":', 1
+                )
+            )
+            bad_key = root / "bad-key.json"
+            bad_key.write_bytes(b"[]")
+
+            for label, key_arg, ratings_arg, expected in (
+                ("duplicate ratings key", key_path, dup_ratings, b"Duplicate field"),
+                ("duplicate custodian key", dup_key, ratings_path, b"Duplicate field"),
+                ("incomplete ratings", key_path, bundle / "blank.json", b"Incomplete rating"),
+                ("missing ratings file", key_path, root / "missing.json", b"missing.json"),
+                ("non-object key", bad_key, ratings_path, b"Custodian key must be a JSON object"),
+            ):
+                with self.subTest(label=label):
+                    res = self.annotation_cli("score", key_arg, ratings_arg)
+                    self.assertEqual(res.returncode, 2)
+                    self.assertIn(expected, res.stderr)
+                    self.assertNotIn(b"Traceback", res.stderr)
+                    self.assertEqual(res.stdout, b"")
