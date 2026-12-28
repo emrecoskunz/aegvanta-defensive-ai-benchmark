@@ -230,3 +230,18 @@ class LedgerIntegrityTests(unittest.TestCase):
         entry["line_items"][0]["usd_per_million"] = "1e-5000"
         self.assertEqual(self.meter(json.dumps(entry)).returncode, 2)
         self.assertFalse(self.first.exists())
+
+    def test_meter_and_record_usage_reject_non_string_program(self):
+        for invalid_program in (["openai_codex_fund"], {"id": "openai_codex_fund"}, 1):
+            entry = receipt("invalid-program")
+            entry["program"] = invalid_program
+            with self.subTest(program=invalid_program):
+                with self.assertRaisesRegex(ValueError, "funding program"):
+                    record_usage(self.first, entry)
+                self.assertFalse(self.first.exists())
+                result = self.meter(json.dumps(entry))
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertIn("funding program", result.stderr)
+                self.assertNotIn("Traceback", result.stderr)
+                self.assertFalse(self.first.exists())
+

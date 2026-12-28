@@ -48,7 +48,9 @@ def record_usage(database, receipt):
         raise ValueError("Usage receipt must be an object")
     provider, program = receipt["provider"], receipt["program"]
     if (
-        provider not in ("openai", "anthropic")
+        not isinstance(provider, str)
+        or provider not in ("openai", "anthropic")
+        or not isinstance(program, str)
         or FUNDING.get(program) != provider
         or receipt["experiment"] != provider
     ):
