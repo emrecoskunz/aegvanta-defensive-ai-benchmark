@@ -82,7 +82,25 @@ def select_cases(
         )
     seed = read_seed(seed_file)
     expected = freeze_record(profile, provider, condition, seed, repeats)
-    if json.loads(Path(lock).read_text(encoding="utf-8")) != expected:
+
+    def unique_fields(pairs):
+        fields = dict(pairs)
+        if len(fields) != len(pairs):
+            raise ValueError("Duplicate field in freeze lock")
+        return fields
+
+    def invalid_constant(_):
+        raise ValueError("Nonfinite constant in freeze lock")
+
+    try:
+        recorded = json.loads(
+            Path(lock).read_text(encoding="utf-8"),
+            object_pairs_hook=unique_fields,
+            parse_constant=invalid_constant,
+        )
+    except RecursionError as error:
+        raise ValueError("Freeze lock JSON is nested too deeply") from error
+    if recorded != expected:
         raise ValueError(
             "Protocol, condition, provider, profile or seed differs from the freeze"
         )

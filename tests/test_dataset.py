@@ -1,4 +1,6 @@
 import json
+import subprocess
+import sys
 import unittest
 from itertools import combinations
 from pathlib import Path
@@ -94,6 +96,51 @@ class FamilyTests(unittest.TestCase):
                     select_cases(
                         "anthropic", "held_out", "mock", "grounded", lock, seed
                     )
+
+    def test_final_data_rejects_deeply_nested_and_duplicate_key_freeze_locks(self):
+        with TemporaryDirectory() as tmp:
+            seed = Path(tmp) / "test.seed"
+            seed.write_bytes(bytes(range(32)))
+            record = freeze_record("anthropic", "mock", "grounded", read_seed(seed))
+            duplicate_lock = json.dumps(record).replace(
+                '"version": 1', '"version": 2, "version": 1', 1
+            )
+            nested_lock = "[" * 50000 + "0" + "]" * 50000
+            lock = Path(tmp) / "lock.json"
+            out = Path(tmp) / "out.json"
+            with patch("aegvanta_bench.run.render", return_value=None) as renderer:
+                for payload in (duplicate_lock, nested_lock):
+                    lock.write_text(payload, encoding="utf-8")
+                    with self.subTest(kind=payload[:12]), self.assertRaises(ValueError):
+                        select_cases(
+                            "anthropic", "held_out", "mock", "grounded", lock, seed
+                        )
+                renderer.assert_not_called()
+            proc = subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "aegvanta_bench",
+                    "run",
+                    "--profile",
+                    "anthropic",
+                    "--partition",
+                    "held_out",
+                    "--provider",
+                    "mock",
+                    "--freeze-file",
+                    str(lock),
+                    "--seed-file",
+                    str(seed),
+                    "--out",
+                    str(out),
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 2)
+            self.assertFalse(out.exists())
 
     def test_pilot_export_cannot_address_study_partitions(self):
         for part in ("anthropic", "openai", "held_out"):
