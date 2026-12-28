@@ -239,6 +239,8 @@ def comparison(
     if file_digests["custodian"] != custody_sha256:
         raise ValueError("Custodian digest differs from the recorded digest")
     custody = decode_json(contents["custodian"])
+    if not isinstance(custody, dict):
+        raise ValueError("Custodian record must be a JSON object")
     if (
         file_digests["packet"] != packet_sha256
         or packet_sha256 != custody["packet_file_sha256"]
@@ -253,7 +255,7 @@ def comparison(
     ):
         raise ValueError("Use a v1 claim review for the expected partition")
     assigned = assigned_items(packet)
-    if assigned.keys() != references.keys():
+    if not isinstance(references, dict) or assigned.keys() != references.keys():
         raise ValueError("Packet and custodian items do not match")
     first, second = [
         ratings_for(decode_json(contents[name]), assigned)

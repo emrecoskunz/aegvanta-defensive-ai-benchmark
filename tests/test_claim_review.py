@@ -304,3 +304,75 @@ class ClaimReviewTests(unittest.TestCase):
             self.assertEqual(result["ratings_source"], "synthetic_fixture")
             self.assertFalse(result["human_independence_verified"])
             self.assertEqual(json.loads(score.read_bytes())["metrics"]["cases"], 72)
+
+    def test_compare_rejects_non_object_custodian_references_cleanly(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            packet, custodian, first, second, out = (
+                root / name
+                for name in ("packet.json", "custodian.json", "first.json", "second.json", "out.json")
+            )
+            packet.write_text(
+                json.dumps({"version": 1, "observations": {}, "items": []}),
+                encoding="utf-8",
+            )
+            packet_sha = sha256(packet.read_bytes()).hexdigest()
+            custodian.write_text(
+                json.dumps(
+                    {
+                        "version": 1,
+                        "partition": "pilot/development",
+                        "packet_file_sha256": packet_sha,
+                        "references": [],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            custodian_sha = sha256(custodian.read_bytes()).hexdigest()
+            first.write_text("[]", encoding="utf-8")
+            second.write_text("[]", encoding="utf-8")
+
+            with self.assertRaisesRegex(ValueError, "Packet and custodian items"):
+                comparison(
+                    packet,
+                    custodian,
+                    first,
+                    second,
+                    packet_sha,
+                    custodian_sha,
+                    "synthetic_fixture",
+                )
+
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "experiments.claim_review",
+                    "compare",
+                    "--packet",
+                    str(packet),
+                    "--custodian",
+                    str(custodian),
+                    "--first",
+                    str(first),
+                    "--second",
+                    str(second),
+                    "--packet-sha256",
+                    packet_sha,
+                    "--custodian-sha256",
+                    custodian_sha,
+                    "--source",
+                    "synthetic_fixture",
+                    "--out",
+                    str(out),
+                ],
+                cwd=Path(__file__).resolve().parents[1],
+                text=True,
+                capture_output=True,
+                timeout=30,
+            )
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("Packet and custodian items do not match", result.stderr)
+            self.assertNotIn("Traceback", result.stderr)
+            self.assertFalse(out.exists())
+
