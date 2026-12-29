@@ -177,7 +177,7 @@ def score_capture(controls, plan, raw, recorded_sha256):
 def replay_handoffs(
     controls, plan, raw, recorded_sha256, *, acquisition=None, include_bounds=False
 ):
-    if plan.get("design") != HANDOFF_DESIGN:
+    if not isinstance(plan, dict) or plan.get("design") != HANDOFF_DESIGN:
         raise ValueError("Use a handoff crossover capture plan")
     scored, transcript, _ = score_capture(controls, plan, raw, recorded_sha256)
     note_names = {text: name for name, text in HANDOFFS.items()}
@@ -221,7 +221,7 @@ def replay_handoffs(
 
 
 def handoff_schedule(controls, plan, order_seed):
-    if plan.get("design") != HANDOFF_DESIGN:
+    if not isinstance(plan, dict) or plan.get("design") != HANDOFF_DESIGN:
         raise ValueError("Use a handoff crossover capture plan")
     if type(order_seed) is not int or not 0 <= order_seed < 2**64:
         raise ValueError("Order seed must be an unsigned 64-bit integer")
@@ -403,7 +403,10 @@ def measure(cases, repeats, scored):
 
 
 def make_schedule(controls, standard, grounded, order_seed):
-    if any(plan.get("design") != DESIGN for plan in (standard, grounded)):
+    if any(
+        not isinstance(plan, dict) or plan.get("design") != DESIGN
+        for plan in (standard, grounded)
+    ):
         raise ValueError("Use matched evidence-join plans for a paired schedule")
     check_plan_pair(standard, grounded)
     arms = {"standard": standard, "grounded": grounded}
@@ -455,7 +458,10 @@ def check_acquisition(controls, plans, transcripts, acquisition):
 def compare(controls, standard, grounded, *, acquisition=None):
     standard_plan, _, _ = standard
     grounded_plan, _, _ = grounded
-    if any(plan.get("design") != DESIGN for plan in (standard_plan, grounded_plan)):
+    if any(
+        not isinstance(plan, dict) or plan.get("design") != DESIGN
+        for plan in (standard_plan, grounded_plan)
+    ):
         raise ValueError("Use matched evidence-join plans for a paired comparison")
     check_plan_pair(standard_plan, grounded_plan)
     left, right = (score_capture(controls, *arm) for arm in (standard, grounded))

@@ -1,4 +1,6 @@
 import json
+import subprocess
+import sys
 import unittest
 from collections import Counter, defaultdict
 from copy import deepcopy
@@ -6,6 +8,7 @@ from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 from itertools import permutations
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from aegvanta_bench.dataset import LABELS, canonical, digest, pilot_cases
@@ -657,3 +660,61 @@ class EvidenceJoinCaptureTests(unittest.TestCase):
                 sealed(left_plan, left_capture),
                 sealed(right_plan, right_capture),
             )
+
+    def test_non_object_plan_rejected_cleanly(self):
+        left_plan, left_capture = arm(
+            self.controls, "openai", "standard", "synthetic_fixture"
+        )
+        right_plan, right_capture = arm(
+            self.controls, "openai", "grounded", "synthetic_fixture"
+        )
+        with self.assertRaisesRegex(ValueError, "matched evidence-join plans"):
+            make_schedule(self.controls, [], right_plan, 604)
+        with self.assertRaisesRegex(ValueError, "matched evidence-join plans"):
+            compare(
+                self.controls,
+                ([], b"{}", "0" * 64),
+                sealed(right_plan, right_capture),
+            )
+        with self.assertRaisesRegex(ValueError, "handoff crossover capture plan"):
+            handoff_schedule(self.controls, [], 604)
+        with self.assertRaisesRegex(ValueError, "handoff crossover capture plan"):
+            replay_handoffs(self.controls, [], b"{}", "0" * 64)
+
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bad = root / "bad.json"
+            bad.write_text("[]", encoding="utf-8")
+            good = root / "good.json"
+            good.write_text(json.dumps(right_plan), encoding="utf-8")
+            cap = root / "capture.json"
+            raw = canonical(right_capture)
+            cap.write_bytes(raw)
+            digest_hex = sha256(raw).hexdigest()
+            out = root / "out.json"
+            for argv in (
+                [
+                    "schedule",
+                    "--standard-plan", str(bad),
+                    "--grounded-plan", str(good),
+                    "--order-seed", "604",
+                    "--out", str(out),
+                ],
+                [
+                    "compare",
+                    "--standard", str(bad), str(cap), digest_hex,
+                    "--grounded", str(good), str(cap), digest_hex,
+                    "--out", str(out),
+                ],
+            ):
+                proc = subprocess.run(
+                    [sys.executable, "-m", "experiments.evidence_join_capture", *argv],
+                    cwd=ROOT,
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(proc.returncode, 2)
+                self.assertNotIn("Traceback", proc.stderr)
+                self.assertIn("matched evidence-join plans", proc.stderr)
+                self.assertFalse(out.exists())
+
