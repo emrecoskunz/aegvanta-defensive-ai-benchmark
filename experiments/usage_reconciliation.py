@@ -26,6 +26,11 @@ def fetch_receipts(database, provider, request_ids):
     receipts = {}
     try:
         db.execute("BEGIN")
+        if not request_ids:
+            db.execute(
+                "SELECT request_id, experiment, program, usd_estimate, receipt"
+                " FROM usage LIMIT 0"
+            )
         for offset in range(0, len(request_ids), QUERY_BATCH):
             batch = request_ids[offset : offset + QUERY_BATCH]
             placeholders = ",".join("?" for _ in batch)
@@ -164,6 +169,7 @@ def main():
         TypeError,
         OSError,
         ArithmeticError,
+        RecursionError,
         sqlite3.Error,
     ) as error:
         parser.exit(2, f"{parser.prog}: {error}\n")

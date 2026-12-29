@@ -1,5 +1,7 @@
 import json
 import sqlite3
+import subprocess
+import sys
 import unittest
 from contextlib import closing
 from decimal import Decimal, localcontext
@@ -172,3 +174,93 @@ class UsageReconciliationTests(unittest.TestCase):
             with self.assertRaises(sqlite3.OperationalError):
                 reconcile(plan, transcript, db, PROGRAMS["openai"])
             self.assertFalse(db.exists())
+
+    def test_rejects_corrupt_or_uninitialized_database_without_request_ids(self):
+        plan, transcript = declared_fixture("openai")
+        for row in transcript["records"]:
+            row.update(status="failed", output=None, provider_request_id=None)
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            corrupt = root / "corrupt.sqlite"
+            corrupt.write_bytes(b"not a sqlite database")
+            with self.assertRaises(sqlite3.DatabaseError):
+                reconcile(plan, transcript, corrupt, PROGRAMS["openai"])
+
+            empty_db = root / "empty.sqlite"
+            with closing(sqlite3.connect(empty_db)):
+                pass
+            with self.assertRaises(sqlite3.OperationalError):
+                reconcile(plan, transcript, empty_db, PROGRAMS["openai"])
+
+            valid_empty = root / "valid-empty.sqlite"
+            with closing(sqlite3.connect(valid_empty)) as conn, conn:
+                conn.execute(
+                    "CREATE TABLE usage ("
+                    "provider TEXT, request_id TEXT, experiment TEXT, program TEXT, "
+                    "usd_estimate TEXT NOT NULL, receipt TEXT NOT NULL, "
+                    "PRIMARY KEY(provider,request_id))"
+                )
+            report = reconcile(plan, transcript, valid_empty, PROGRAMS["openai"])
+            self.assertEqual(report["outcomes"], {"no_request_id": 72})
+
+    def test_cli_reports_sqlite_and_nesting_errors_with_exit_code_two(self):
+        plan, transcript = declared_fixture("openai")
+        for row in transcript["records"]:
+            row.update(status="failed", output=None, provider_request_id=None)
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            plan_path = root / "plan.json"
+            transcript_path = root / "transcript.json"
+            corrupt = root / "corrupt.sqlite"
+            out_path = root / "out.json"
+            plan_path.write_text(json.dumps(plan), encoding="utf-8")
+            transcript_path.write_text(json.dumps(transcript), encoding="utf-8")
+            corrupt.write_bytes(b"not a sqlite database")
+            res = subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "experiments.usage_reconciliation",
+                    "--plan",
+                    str(plan_path),
+                    "--transcript",
+                    str(transcript_path),
+                    "--database",
+                    str(corrupt),
+                    "--program",
+                    PROGRAMS["openai"],
+                    "--out",
+                    str(out_path),
+                ],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(res.returncode, 2)
+            self.assertNotIn("Traceback", res.stderr)
+            self.assertFalse(out_path.exists())
+
+            nested_path = root / "nested.json"
+            nested_path.write_text("[" * 10000 + "0" + "]" * 10000, encoding="utf-8")
+            nested_res = subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "experiments.usage_reconciliation",
+                    "--plan",
+                    str(nested_path),
+                    "--transcript",
+                    str(transcript_path),
+                    "--database",
+                    str(corrupt),
+                    "--program",
+                    PROGRAMS["openai"],
+                    "--out",
+                    str(out_path),
+                ],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(nested_res.returncode, 2)
+            self.assertNotIn("Traceback", nested_res.stderr)
+            self.assertFalse(out_path.exists())
+
