@@ -69,12 +69,17 @@ def load_lock(raw, expected_sha256):
             "Generation lock bytes differ from the separately recorded SHA-256"
         )
     lock = decode_json(raw.decode("utf-8"))
+    if not isinstance(lock, dict):
+        raise ValueError("Generation lock must be a JSON object")
+    required = {"profile", "scope", "study_id", "recorded_at_utc"}
+    if not required <= lock.keys():
+        raise ValueError("Generation lock is missing required fields")
     expected = generation_lock(
         lock["profile"],
         lock["scope"],
         lock["study_id"],
         lock["recorded_at_utc"],
-        lock["seed_commitment_sha256"] if lock["scope"] == "study" else None,
+        lock.get("seed_commitment_sha256") if lock["scope"] == "study" else None,
     )
     if digest(lock) != digest(expected):
         raise ValueError("Generation lock differs from the current evaluator or design")

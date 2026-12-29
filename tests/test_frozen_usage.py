@@ -294,3 +294,47 @@ class FrozenUsageTests(unittest.TestCase):
             Decimal("1.0000000000000000000000000001"),
         )
         self.assertTrue(result["all_planned_slots_matched"])
+
+    def test_rejects_malformed_score_report_structures(self):
+        m, settings, score, captures, calibration = declared_study_fixture("openai")
+        program = PROGRAMS["openai"]
+        model = m["design"]["models"][0]
+        bad_reports = [
+            (b"[]\n", "registered provider study"),
+            (b"{}\n", "registered provider study"),
+            (
+                json.dumps({**score, "models": m["design"]["models"]}).encode(),
+                "registered provider study",
+            ),
+            (
+                json.dumps(
+                    {**score, "models": {model: {"arms": m["design"]["conditions"]}}}
+                ).encode(),
+                "registered provider study",
+            ),
+        ]
+        arm_bad = deepcopy(score)
+        arm_bad["models"][model]["arms"]["standard"] = []
+        bad_reports.append((json.dumps(arm_bad).encode(), "sealed score report"))
+        metrics_bad = deepcopy(score)
+        metrics_bad["models"][model]["arms"]["standard"]["metrics"] = []
+        bad_reports.append((json.dumps(metrics_bad).encode(), "sealed score report"))
+        with patch(
+            "experiments.frozen_usage.fetch_receipts",
+            side_effect=AssertionError("ledger opened"),
+        ):
+            for content, pattern in bad_reports:
+                with (
+                    self.subTest(content=content),
+                    self.assertRaisesRegex(ValueError, pattern),
+                ):
+                    reconcile_study(
+                        m,
+                        settings,
+                        content,
+                        sha256(content).hexdigest(),
+                        captures,
+                        calibration,
+                        "missing.sqlite",
+                        program,
+                    )
