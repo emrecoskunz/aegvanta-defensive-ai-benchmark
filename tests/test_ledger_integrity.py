@@ -220,17 +220,6 @@ class LedgerIntegrityTests(unittest.TestCase):
         self.assertIn("different gross estimate", result.stderr)
         self.assertEqual(sha256(self.first), before)
 
-    def test_meter_rejects_duplicate_fields_and_amounts_that_cannot_be_exact(self):
-        entry = receipt("beyond-precision")
-        duplicate = json.dumps(entry).replace(
-            '"request_id":', '"request_id":"also", "request_id":'
-        )
-        self.assertEqual(self.meter(duplicate).returncode, 2)
-        self.assertFalse(self.first.exists())
-        entry["line_items"][0]["usd_per_million"] = "1e-5000"
-        self.assertEqual(self.meter(json.dumps(entry)).returncode, 2)
-        self.assertFalse(self.first.exists())
-
     def test_meter_and_record_usage_reject_non_string_program(self):
         for invalid_program in (["openai_codex_fund"], {"id": "openai_codex_fund"}, 1):
             entry = receipt("invalid-program")
@@ -245,3 +234,13 @@ class LedgerIntegrityTests(unittest.TestCase):
                 self.assertNotIn("Traceback", result.stderr)
                 self.assertFalse(self.first.exists())
 
+    def test_meter_rejects_duplicate_fields_and_amounts_that_cannot_be_exact(self):
+        entry = receipt("beyond-precision")
+        duplicate = json.dumps(entry).replace(
+            '"request_id":', '"request_id":"also", "request_id":'
+        )
+        self.assertEqual(self.meter(duplicate).returncode, 2)
+        self.assertFalse(self.first.exists())
+        entry["line_items"][0]["usd_per_million"] = "1e-5000"
+        self.assertEqual(self.meter(json.dumps(entry)).returncode, 2)
+        self.assertFalse(self.first.exists())
