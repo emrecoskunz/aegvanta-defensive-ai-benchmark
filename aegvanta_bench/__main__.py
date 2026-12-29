@@ -1,6 +1,7 @@
 import argparse
 import json
 import os
+import sqlite3
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
@@ -107,7 +108,15 @@ def main():
             return
         write_json(args.out, data)
         print(args.out)
-    except (ValueError, OSError, KeyError, ArithmeticError) as error:
+    except (
+        ValueError,
+        OSError,
+        KeyError,
+        TypeError,
+        ArithmeticError,
+        RecursionError,
+        sqlite3.Error,
+    ) as error:
         parser.exit(2, f"{parser.prog}: {error}\n")
 
 
