@@ -144,6 +144,8 @@ def validate_ratings(available, entries):
 
 
 def score(key, entries):
+    if not isinstance(key, dict):
+        raise ValueError("Custodian key must be a JSON object")
     available = {item: set(row["available_ids"]) for item, row in key.items()}
     result = []
     for item, row in validate_ratings(available, entries).items():
@@ -339,22 +341,16 @@ def main():
         command.add_argument("--packet-sha256", required=True)
         command.add_argument("--source", choices=REVIEW_SOURCES, required=True)
     args = parser.parse_args()
-    if args.cmd == "issue":
-        issue(args.new_directory)
-        return
-    if args.cmd == "score":
-        print(
-            json.dumps(
-                score(
-                    json.loads(Path(args.key).read_bytes()),
-                    json.loads(Path(args.ratings).read_bytes()),
-                ),
-                indent=2,
-            )
-        )
-        return
     try:
-        if args.cmd == "intake":
+        if args.cmd == "issue":
+            issue(args.new_directory)
+            return
+        if args.cmd == "score":
+            result = score(
+                load_review_json(Path(args.key).read_bytes()),
+                load_review_json(Path(args.ratings).read_bytes()),
+            )
+        elif args.cmd == "intake":
             from .__main__ import write_json
 
             if args.out.exists() and any(
@@ -367,16 +363,24 @@ def main():
                 args.out, intake(args.packet, args.ratings, args.packet_sha256, args.source)
             )
             return
-        result = compare_files(
-            args.packet,
-            args.first_rating,
-            args.second_rating,
-            args.packet_sha256,
-            args.source,
-            first_sha256=args.first_sha256,
-            second_sha256=args.second_sha256,
-        )
-    except (OSError, ValueError, KeyError, TypeError, RecursionError) as error:
+        else:
+            result = compare_files(
+                args.packet,
+                args.first_rating,
+                args.second_rating,
+                args.packet_sha256,
+                args.source,
+                first_sha256=args.first_sha256,
+                second_sha256=args.second_sha256,
+            )
+    except (
+        OSError,
+        ValueError,
+        KeyError,
+        TypeError,
+        AttributeError,
+        RecursionError,
+    ) as error:
         parser.error(str(error))
     print(json.dumps(result, indent=2))
 
