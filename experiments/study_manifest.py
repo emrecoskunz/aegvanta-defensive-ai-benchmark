@@ -108,22 +108,28 @@ def check_settings(settings):
         raise ValueError("Unsupported study handoff policy")
     if version == 4 and settings["distractor_policy"] != BALANCED_DISTRACTORS:
         raise ValueError("Unsupported study distractor policy")
-    if settings["profile"] not in CONFIG["experiments"]:
+    if not isinstance(settings["profile"], str) or settings["profile"] not in CONFIG["experiments"]:
         raise ValueError("Unknown study profile")
-    if settings["source_kind"] not in SOURCE_KINDS:
+    if not isinstance(settings["source_kind"], str) or settings["source_kind"] not in SOURCE_KINDS:
         raise ValueError("Unknown study capture source")
-    if not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}", settings["study_id"]):
+    if not isinstance(settings["study_id"], str) or not re.fullmatch(
+        r"[A-Za-z0-9_.-]{1,100}", settings["study_id"]
+    ):
         raise ValueError("Invalid study ID")
-    if not re.fullmatch(r"[0-9a-f]{40}", settings["evaluator_revision"]):
+    if not isinstance(settings["evaluator_revision"], str) or not re.fullmatch(
+        r"[0-9a-f]{40}", settings["evaluator_revision"]
+    ):
         raise ValueError("An exact evaluator Git revision is required")
     stamp = settings["recorded_at_utc"]
-    if not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", stamp):
+    if not isinstance(stamp, str) or not re.fullmatch(
+        r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", stamp
+    ):
         raise ValueError("Declared study timestamp must use UTC YYYY-MM-DDTHH:MM:SSZ")
     datetime.fromisoformat(stamp.removesuffix("Z") + "+00:00")
     custody = settings["custody"]
     object_with_fields(custody, CUSTODY_FIELDS, "dataset custody")
     for value in (*custody.values(), settings["semantic_review_plan_sha256"]):
-        if not re.fullmatch(r"[0-9a-f]{64}", value):
+        if not isinstance(value, str) or not re.fullmatch(r"[0-9a-f]{64}", value):
             raise ValueError("Declared commitments must be lowercase SHA-256 digests")
     if custody["observations_sha256"] == custody["references_sha256"]:
         raise ValueError("Observation and reference commitments must be distinct")
@@ -390,9 +396,15 @@ def check_separation(openai, anthropic, *, observation_paths=None):
     inputs = {"openai": openai, "anthropic": anthropic}
     for profile, manifest in inputs.items():
         check_manifest_digest(manifest)
+        if (
+            not isinstance(manifest.get("settings"), dict)
+            or not isinstance(manifest.get("design"), dict)
+            or "held_out_family_count" not in manifest["design"]
+        ):
+            raise ValueError("Invalid study manifest structure")
         check_settings(manifest["settings"])
         if (
-            manifest["purpose"] != "provider_study_preflight"
+            manifest.get("purpose") != "provider_study_preflight"
             or manifest["settings"]["profile"] != profile
             or manifest["design"]["held_out_family_count"]
             != CONFIG["experiments"][profile]["held_out"]
