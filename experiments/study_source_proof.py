@@ -105,7 +105,7 @@ def main():
         result = verify_source(args.repository, decode_json(raw))
         result["manifest_file_sha256"] = sha256(raw).hexdigest()
         write_json(args.out, result)
-    except (OSError, ValueError, KeyError, TypeError, RecursionError, subprocess.TimeoutExpired) as error:
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError, subprocess.TimeoutExpired) as error:
         parser.error(str(error))
 
 

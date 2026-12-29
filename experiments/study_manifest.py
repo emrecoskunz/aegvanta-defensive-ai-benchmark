@@ -250,6 +250,8 @@ def verify_manifest(manifest, settings, sources):
 
 
 def check_manifest_digest(manifest):
+    if not isinstance(manifest, dict) or "manifest_sha256" not in manifest:
+        raise ValueError("Study manifest must be a JSON object with manifest_sha256")
     content = {
         key: value for key, value in manifest.items() if key != "manifest_sha256"
     }
@@ -462,7 +464,7 @@ def main():
             write_json(args.out, build_manifest(settings, sources))
         else:
             print(verify_manifest(read_json(args.manifest), settings, sources))
-    except (ValueError, KeyError, TypeError, OSError, RecursionError) as error:
+    except (ValueError, KeyError, TypeError, AttributeError, OSError, RecursionError) as error:
         parser.exit(2, f"{parser.prog}: {error}\n")
 
 

@@ -98,3 +98,31 @@ class StudySourceProofTests(unittest.TestCase):
                 altered = {**self.manifest, **changed}
                 with self.assertRaisesRegex(ValueError, message):
                     verify_source(self.repository, self.seal(altered))
+
+    def test_cli_rejects_non_object_manifest_cleanly(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            output = root / "source-proof.json"
+            for name, payload in (("array.json", "[]"), ("empty.json", "{}")):
+                manifest = root / name
+                manifest.write_text(payload, encoding="utf-8")
+                result = subprocess.run(
+                    [
+                        sys.executable,
+                        "-m",
+                        "experiments.study_source_proof",
+                        "--repository",
+                        str(self.repository),
+                        "--manifest",
+                        str(manifest),
+                        "--out",
+                        str(output),
+                    ],
+                    cwd=SOURCE,
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertNotIn("Traceback", result.stderr)
+                self.assertFalse(output.exists())
+
