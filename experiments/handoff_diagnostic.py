@@ -325,7 +325,7 @@ def main():
             else:
                 result = score(plan, read_json(args.transcript))
         write_json(args.out, result)
-    except (KeyError, OSError, TypeError, ValueError) as error:
+    except (KeyError, OSError, RecursionError, TypeError, ValueError) as error:
         parser.error(str(error))
 
 

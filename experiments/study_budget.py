@@ -186,7 +186,14 @@ def main():
                 args.profile, assumptions, calibration_repeats=args.calibration_repeats
             ),
         )
-    except (ValueError, KeyError, TypeError, OSError, ArithmeticError) as error:
+    except (
+        ValueError,
+        KeyError,
+        TypeError,
+        OSError,
+        ArithmeticError,
+        RecursionError,
+    ) as error:
         parser.exit(2, f"{parser.prog}: {error}\n")
 
 
