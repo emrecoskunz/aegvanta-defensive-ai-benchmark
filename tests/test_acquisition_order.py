@@ -149,3 +149,17 @@ class AcquisitionOrderTests(unittest.TestCase):
             )
         with self.assertRaisesRegex(ValueError, "does not match the plans"):
             audit(changed, digest(changed), journal, self.standard, self.grounded, a, b)
+        for bad_schedule in ([], {}):
+            with self.subTest(bad_schedule=bad_schedule), self.assertRaisesRegex(
+                ValueError, "JSON object with order_seed"
+            ):
+                audit(
+                    bad_schedule,
+                    digest(bad_schedule),
+                    journal,
+                    self.standard,
+                    self.grounded,
+                    a,
+                    b,
+                )
+

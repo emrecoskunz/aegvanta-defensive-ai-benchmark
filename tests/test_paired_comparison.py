@@ -109,3 +109,57 @@ class PairedComparisonTests(unittest.TestCase):
                 row["provider_request_id"] = f"synthetic-id-{index}"
         with self.assertRaisesRegex(ValueError, "reuse a provider request ID"):
             compare(self.standard, self.a, self.grounded, self.b)
+
+    def test_non_object_or_incomplete_plan_rejected_cleanly(self):
+        import subprocess
+        import sys
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        for bad_plan, message in (
+            ([], "Comparison plans must be JSON objects"),
+            ({}, "standard and grounded"),
+            ({"condition": "standard"}, "separate capture IDs"),
+            ({"condition": "standard", "capture_id": "x"}, "disagree on partition"),
+        ):
+            with self.subTest(bad_plan=bad_plan), self.assertRaisesRegex(
+                ValueError, message
+            ):
+                compare(bad_plan, self.a, self.grounded, self.b)
+
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bad = root / "bad.json"
+            bad.write_text("[]", encoding="utf-8")
+            good = root / "good.json"
+            good.write_text(json.dumps(self.grounded), encoding="utf-8")
+            ta = root / "ta.json"
+            ta.write_text(json.dumps(self.a), encoding="utf-8")
+            tb = root / "tb.json"
+            tb.write_text(json.dumps(self.b), encoding="utf-8")
+            out = root / "out.json"
+            proc = subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "experiments.paired_comparison",
+                    "--standard-plan",
+                    str(bad),
+                    "--standard-transcript",
+                    str(ta),
+                    "--grounded-plan",
+                    str(good),
+                    "--grounded-transcript",
+                    str(tb),
+                    "--out",
+                    str(out),
+                ],
+                cwd=Path(__file__).resolve().parents[1],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(proc.returncode, 2)
+            self.assertIn("Comparison plans must be JSON objects", proc.stderr)
+            self.assertNotIn("Traceback", proc.stderr)
+            self.assertFalse(out.exists())
+

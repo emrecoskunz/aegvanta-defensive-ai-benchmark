@@ -246,12 +246,22 @@ def verify_plan(plan, *, partition="development"):
 
 
 def check_plan_pair(standard, grounded):
-    if (standard["condition"], grounded["condition"]) != PAIRED_CONDITIONS:
+    if not isinstance(standard, dict) or not isinstance(grounded, dict):
+        raise ValueError("Comparison plans must be JSON objects")
+    if (standard.get("condition"), grounded.get("condition")) != PAIRED_CONDITIONS:
         raise ValueError("Supply standard and grounded captures in that order")
-    if standard["capture_id"] == grounded["capture_id"]:
+    if (
+        not isinstance(standard.get("capture_id"), str)
+        or not isinstance(grounded.get("capture_id"), str)
+        or standard["capture_id"] == grounded["capture_id"]
+    ):
         raise ValueError("Use separate capture IDs for the two conditions")
     for key in MATCHED_PLAN_FIELDS:
-        if standard[key] != grounded[key]:
+        if (
+            key not in standard
+            or key not in grounded
+            or standard[key] != grounded[key]
+        ):
             raise ValueError(f"Comparison plans disagree on {key}")
     if standard.get("output_token_cap") != grounded.get("output_token_cap"):
         raise ValueError("Comparison plans disagree on output_token_cap")

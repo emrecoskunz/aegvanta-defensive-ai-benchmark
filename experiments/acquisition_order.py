@@ -127,6 +127,8 @@ def audit(
     schedule_digest = digest(schedule)
     if schedule_digest != expected_digest:
         raise ValueError("Schedule digest differs from the recorded digest")
+    if not isinstance(schedule, dict) or "order_seed" not in schedule:
+        raise ValueError("Schedule must be a JSON object with order_seed")
     rebuilt = make_schedule(standard, grounded, schedule["order_seed"])
     if digest(rebuilt) != schedule_digest:
         raise ValueError("Schedule does not match the plans and order seed")
