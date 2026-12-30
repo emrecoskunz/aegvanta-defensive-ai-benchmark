@@ -278,6 +278,10 @@ class CaseReviewAdjudicationTests(unittest.TestCase):
                 )
             with self.assertRaisesRegex(ValueError, "recognized set of packet groups"):
                 reconcile({**inputs, "key": changed_key}, "synthetic_fixture")
+            key["a"]["variant"] = ["complete"]
+            unhashable_key = self.write(root, "unhashable-key", key)
+            with self.assertRaisesRegex(ValueError, "recognized set of packet groups"):
+                reconcile({**inputs, "key": unhashable_key}, "synthetic_fixture")
 
     def test_custody_accepts_standard_pilot_variants_with_no_follow_up(self):
         self.second = deepcopy(self.first)

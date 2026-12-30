@@ -135,6 +135,27 @@ class ClaimAdjudicationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Invalid .* fields"):
             issue(changed, self.issued)
         self.assertFalse(self.issued.exists())
+        first_event.pop("reviewer_note", None)
+        wazuh_event = next(
+            event
+            for observation in self.original["observations"].values()
+            for event in observation["evidence"]
+            if event["source"] == "wazuh"
+        )
+        wazuh_event.pop("decoder", None)
+        wazuh_event.pop("agent", None)
+        for bad_data in ([], {}):
+            wazuh_event["data"] = bad_data
+            self.packet.write_text(json.dumps(self.original), encoding="utf-8")
+            changed = dict(
+                self.inputs,
+                packet=(self.packet, sha256(self.packet.read_bytes()).hexdigest()),
+            )
+            with self.subTest(bad_data=bad_data), self.assertRaisesRegex(
+                ValueError, "Invalid Wazuh evidence data fields"
+            ):
+                issue(changed, self.issued)
+            self.assertFalse(self.issued.exists())
 
     def test_empty_original_has_no_agreement_denominator(self):
         for path, contents in zip(

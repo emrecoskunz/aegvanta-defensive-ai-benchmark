@@ -51,7 +51,8 @@ def estimate_cost(
         ):
             raise ValueError("A pricing source is required for each model")
         if (
-            date.fromisoformat(settings["rates_as_of"]).isoformat()
+            not isinstance(settings["rates_as_of"], str)
+            or date.fromisoformat(settings["rates_as_of"]).isoformat()
             != settings["rates_as_of"]
         ):
             raise ValueError("Pricing date must use YYYY-MM-DD")
@@ -97,6 +98,12 @@ def plan_study(profile, assumptions=None, *, calibration_repeats=0):
     prereg = json.loads(
         files("aegvanta_bench").joinpath("prereg-v1.json").read_text(encoding="utf-8")
     )
+    if (
+        not isinstance(profile, str)
+        or profile not in prereg
+        or profile not in CONFIG["experiments"]
+    ):
+        raise ValueError("Unknown study profile")
     study = prereg[profile]
     config = CONFIG["experiments"][profile]
     families, repeats = study["held_out_families"], study["repeats_proposed"]

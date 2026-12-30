@@ -127,3 +127,27 @@ class RequestBudgetTests(unittest.TestCase):
                     assumptions,
                     1,
                 )
+
+    def test_rejects_malformed_schedule_structures(self):
+        with TemporaryDirectory() as temporary:
+            folder, receipt, assumptions = prepare_fixture("anthropic", temporary)
+            schedule = read_json(folder / "schedule.json")
+            envelope = read_json(folder / "requests.json")
+            for label, invalid in (
+                ("non_dict", []),
+                ("missing_fields", {}),
+                ("non_list_slots", {**schedule, "slots": 123}),
+                ("non_dict_slot", {**schedule, "slots": ["not-an-object"]}),
+            ):
+                schedule_digest = digest(invalid)
+                encoded = canonical({**envelope, "schedule_sha256": schedule_digest})
+                with self.subTest(case=label):
+                    with self.assertRaises(ValueError):
+                        audit(
+                            invalid,
+                            schedule_digest,
+                            encoded,
+                            sha256(encoded).hexdigest(),
+                            assumptions,
+                            1,
+                        )
