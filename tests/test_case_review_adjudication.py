@@ -303,3 +303,13 @@ class CaseReviewAdjudicationTests(unittest.TestCase):
         for row in report["by_reference"].values():
             self.assertEqual(row["follow_up"]["disputed_items"], 0)
             self.assertEqual(row["follow_up"]["resolved"]["ratings"], 0)
+
+    def test_reconcile_rejects_unhashable_variant_in_custodian_key_with_value_error(self):
+        with TemporaryDirectory() as root:
+            inputs = self.custody_inputs(root)
+            key = json.loads(inputs["key"][0].read_bytes())
+            key["a"]["variant"] = ["actor"]
+            inputs["key"] = self.write(root, "unhashable-variant-key", key)
+            with self.assertRaisesRegex(ValueError, "recognized set of packet groups"):
+                reconcile(inputs, "synthetic_fixture")
+

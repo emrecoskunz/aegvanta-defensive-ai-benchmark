@@ -36,6 +36,8 @@ def projected_observation(observation, *, claim=False):
             and isinstance(event, dict)
             and event.get("source") == "wazuh"
             and set(event) == {"id", "source", "timestamp", "data"}
+            and isinstance(event["data"], dict)
+            and "host" in event["data"]
         ):
             # Frozen claim packets already omit these two envelope fields.
             event = {

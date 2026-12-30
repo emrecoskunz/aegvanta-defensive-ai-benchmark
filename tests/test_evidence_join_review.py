@@ -204,3 +204,27 @@ class EvidenceJoinReviewTests(unittest.TestCase):
             self.assertEqual(
                 receipt["reviewer_kit_sha256"], sha256(kit.read_bytes()).hexdigest()
             )
+
+    def test_claim_form_rejects_malformed_wazuh_data_with_value_error(self):
+        alias = "0" * 24
+        for bad_data in ([], None, {}):
+            packet = {
+                "version": 1,
+                "observations": {
+                    alias: {
+                        "control_in_scope": "access_roster",
+                        "evidence": [
+                            {
+                                "id": f"E-{alias}",
+                                "source": "wazuh",
+                                "timestamp": "2024-01-01T00:00:00+00:00",
+                                "data": bad_data,
+                            }
+                        ],
+                    }
+                },
+                "items": [],
+            }
+            with self.subTest(bad_data=bad_data), self.assertRaises(ValueError):
+                render(packet, "0" * 64)
+

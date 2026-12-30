@@ -376,3 +376,82 @@ class ClaimReviewTests(unittest.TestCase):
             self.assertNotIn("Traceback", result.stderr)
             self.assertFalse(out.exists())
 
+    def test_intake_and_compare_reject_malformed_packet_and_custody_with_value_error(self):
+        from experiments.claim_review import assigned_items
+
+        for malformed in (
+            [],
+            {},
+            {"version": 1},
+            {"version": 1, "items": "not-a-list"},
+            {"version": 1, "items": ["not-an-object"]},
+            {"version": 1, "items": [{"item": "a"}]},
+            {"version": 1, "items": [{"item": ["a"], "predicate": "successful_logon"}]},
+            {"version": 1, "items": [{"item": "a", "predicate": 123}]},
+        ):
+            with self.subTest(packet=malformed), self.assertRaises(ValueError):
+                assigned_items(malformed)
+
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            packet, custodian, first, second = (
+                root / name
+                for name in ("packet.json", "custodian.json", "first.json", "second.json")
+            )
+            packet.write_text(
+                json.dumps(
+                    {
+                        "version": 1,
+                        "observations": {},
+                        "items": [
+                            {
+                                "item": "c1",
+                                "observation": "o1",
+                                "predicate": "successful_logon",
+                                "citations": ["E-0000000000000001"],
+                            }
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            packet_sha = sha256(packet.read_bytes()).hexdigest()
+            ratings = [{"item": "c1", "judgment": "supported", "rationale": "ok"}]
+            first.write_text(json.dumps(ratings), encoding="utf-8")
+            second.write_text(json.dumps(ratings), encoding="utf-8")
+
+            for malformed_custody in (
+                {"version": 1, "partition": "pilot/development"},
+                {
+                    "version": 1,
+                    "partition": "pilot/development",
+                    "packet_file_sha256": packet_sha,
+                    "references": {"c1": []},
+                },
+                {
+                    "version": 1,
+                    "partition": "pilot/development",
+                    "packet_file_sha256": packet_sha,
+                    "references": {
+                        "c1": {
+                            "family": "f1",
+                            "citations_resolved": True,
+                            "machine_supported": True,
+                        }
+                    },
+                },
+            ):
+                custodian.write_text(json.dumps(malformed_custody), encoding="utf-8")
+                custodian_sha = sha256(custodian.read_bytes()).hexdigest()
+                with self.subTest(custody=malformed_custody), self.assertRaises(ValueError):
+                    comparison(
+                        packet,
+                        custodian,
+                        first,
+                        second,
+                        packet_sha,
+                        custodian_sha,
+                        "synthetic_fixture",
+                    )
+
+
