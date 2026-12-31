@@ -718,3 +718,19 @@ class EvidenceJoinCaptureTests(unittest.TestCase):
                 self.assertIn("matched evidence-join plans", proc.stderr)
                 self.assertFalse(out.exists())
 
+            for argv, expected_msg in (
+                (["requests", "--plan", str(bad), "--out", str(out)], "Invalid join capture plan fields"),
+                (["handoff-schedule", "--plan", str(bad), "--order-seed", "604", "--out", str(out)], "Use a handoff crossover capture plan"),
+                (["handoff-replay", "--plan", str(bad), "--capture", str(cap), "--capture-sha256", digest_hex, "--out", str(out)], "Use a handoff crossover capture plan"),
+            ):
+                proc = subprocess.run(
+                    [sys.executable, "-m", "experiments.evidence_join_capture", *argv],
+                    cwd=ROOT,
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(proc.returncode, 2)
+                self.assertNotIn("Traceback", proc.stderr)
+                self.assertIn(expected_msg, proc.stderr)
+                self.assertFalse(out.exists())
+
