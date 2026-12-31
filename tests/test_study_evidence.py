@@ -1073,3 +1073,77 @@ class StudyEvidenceTests(unittest.TestCase):
                     ValueError, "semantic review comparison with its plan"
                 ):
                     verify_reports(pin(unpaired))
+
+    def test_verify_reports_rejects_malformed_nested_json_structures_with_value_error(self):
+        reports = report_fixture("openai", "provider_export")
+        model = reports["manifest"]["design"]["models"][0]
+
+        minimal_manifest = {"manifest_sha256": digest({})}
+        with self.assertRaisesRegex(ValueError, "manifest settings"):
+            verify_reports(pin({**reports, "manifest": minimal_manifest}))
+
+        bad_metrics_manifest = deepcopy(reports["manifest"])
+        bad_metrics_manifest["metrics"] = []
+        bad_metrics_manifest.pop("manifest_sha256")
+        bad_metrics_manifest["manifest_sha256"] = digest(bad_metrics_manifest)
+        with self.assertRaisesRegex(ValueError, "manifest metrics"):
+            verify_reports(pin({**reports, "manifest": bad_metrics_manifest}))
+
+        family_reports = report_fixture("openai")
+        add_family_comparisons(family_reports, 2)
+        family_reports["score"]["models"][model]["arms"]["standard"][
+            "selective_policy"
+        ] = []
+        with self.assertRaisesRegex(ValueError, "fixed-cutoff arm policy"):
+            verify_reports(pin(family_reports))
+
+        for mutate, label, pattern in (
+            (
+                lambda r: r["score"]["models"].__setitem__(model, []),
+                "score_model_list",
+                "score model entry",
+            ),
+            (
+                lambda r: r["score"]["models"][model].__setitem__("comparison", []),
+                "score_comparison_list",
+                "score comparison",
+            ),
+            (
+                lambda r: r["score"]["models"][model]["comparison"][
+                    "endpoints"
+                ].__setitem__("standard", []),
+                "score_endpoint_list",
+                "score endpoint arm",
+            ),
+            (
+                lambda r: r["failures"]["models"].__setitem__(model, []),
+                "failures_model_list",
+                "failures model entry",
+            ),
+            (
+                lambda r: r["usage"].__setitem__("expected_program", []),
+                "usage_program_list",
+                "funding program",
+            ),
+            (
+                lambda r: r["usage"]["phases"].__setitem__("study", []),
+                "usage_phase_list",
+                "usage phase",
+            ),
+            (
+                lambda r: r["usage"]["phases"]["study"].__setitem__("arms", {}),
+                "usage_arms_dict",
+                "usage phase arms",
+            ),
+            (
+                lambda r: r["budget"].pop("main_output_limit_counts_by_model"),
+                "budget_missing_counts",
+                "Invalid budget models",
+            ),
+        ):
+            with self.subTest(case=label):
+                changed = deepcopy(reports)
+                mutate(changed)
+                with self.assertRaisesRegex(ValueError, pattern):
+                    verify_reports(pin(changed))
+

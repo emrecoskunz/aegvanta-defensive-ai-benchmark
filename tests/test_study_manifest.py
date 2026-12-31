@@ -19,6 +19,7 @@ from experiments.study_manifest import (
     build_manifest,
     check_manifest_digest,
     check_separation,
+    check_settings,
     observation_contents,
     verify_manifest,
 )
@@ -469,3 +470,37 @@ class StudyManifestTests(unittest.TestCase):
             self.assertEqual(result.returncode, 2, result.stderr)
             self.assertNotIn("Traceback", result.stderr)
             self.assertFalse(output.exists())
+
+    def test_rejects_malformed_settings_and_manifest_structures_with_value_error(self):
+        base = settings_for("openai")
+        for key, bad_value in (
+            ("profile", ["openai"]),
+            ("source_kind", ["synthetic_fixture"]),
+            ("study_id", 123),
+            ("evaluator_revision", 123),
+            ("recorded_at_utc", 123),
+            ("semantic_review_plan_sha256", None),
+        ):
+            with self.subTest(key=key, bad_value=bad_value):
+                invalid = deepcopy(base)
+                invalid[key] = bad_value
+                with self.assertRaises(ValueError):
+                    check_settings(invalid)
+
+        bad_custody = deepcopy(base)
+        bad_custody["custody"]["observations_sha256"] = 123
+        with self.assertRaises(ValueError):
+            check_settings(bad_custody)
+
+        empty_manifest = {"manifest_sha256": digest({})}
+        with self.assertRaises(ValueError):
+            check_separation(empty_manifest, empty_manifest)
+
+        valid_manifest = build_manifest(base, calibration_sources(base))
+        no_design = deepcopy(valid_manifest)
+        no_design["design"] = []
+        no_design.pop("manifest_sha256")
+        no_design["manifest_sha256"] = digest(no_design)
+        with self.assertRaises(ValueError):
+            check_separation(no_design, no_design)
+

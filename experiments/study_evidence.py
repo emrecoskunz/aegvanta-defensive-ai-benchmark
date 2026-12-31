@@ -66,6 +66,12 @@ def expect(document, values, role):
             raise ValueError(f"{role} disagrees on {name}")
 
 
+def mapping(value, role):
+    if not isinstance(value, dict):
+        raise ValueError(f"Expected a {role} JSON object")
+    return value
+
+
 def count_outcomes(outcomes, expected, role):
     if (
         not isinstance(outcomes, dict)
@@ -137,9 +143,18 @@ def check_family_intervals(intervals, table, families):
 
 
 def check_family_comparisons(score, manifest):
+    calibration = manifest.get("calibration")
+    if not isinstance(calibration, list) or any(
+        not isinstance(arm, dict)
+        or "model" not in arm
+        or "condition" not in arm
+        or "threshold" not in arm
+        for arm in calibration
+    ):
+        raise ValueError("Invalid manifest calibration entries")
     checked = {}
     for model, detail in score["models"].items():
-        comparison = detail.get("comparison", {})
+        comparison = mapping(detail.get("comparison", {}), "score comparison")
         if PAIRED_FAMILY_OUTCOMES not in comparison:
             continue
         pairing = comparison[PAIRED_FAMILY_OUTCOMES]
@@ -181,13 +196,16 @@ def check_family_comparisons(score, manifest):
         }
         policy_thresholds = {
             arm["condition"]: arm["threshold"]
-            for arm in manifest["calibration"]
+            for arm in calibration
             if arm["model"] == model
         }
         for condition, counts in zip(
             PAIRED_CONDITIONS, (standard, grounded), strict=True
         ):
-            policy = detail["arms"][condition].get("selective_policy", {})
+            if condition not in policy_thresholds:
+                raise ValueError("Manifest calibration coverage is incomplete")
+            arm = mapping(detail["arms"][condition], "score arm")
+            policy = mapping(arm.get("selective_policy", {}), "fixed-cutoff arm policy")
             threshold = policy_thresholds[condition]
             expect(
                 policy,
@@ -195,7 +213,10 @@ def check_family_comparisons(score, manifest):
                 "fixed-cutoff arm policy",
             )
             expect(
-                policy.get("exploratory_family_false_closure", {}),
+                mapping(
+                    policy.get("exploratory_family_false_closure", {}),
+                    "fixed-cutoff arm totals",
+                ),
                 {
                     "escalation_required_families": families,
                     "confidence_cutoff": threshold,
@@ -238,23 +259,30 @@ def check_main_arms(score, failures, acquisition, design, caps):
     attributes = {name: {model: {} for model in models} for name in ARM_DIGESTS}
     failed, missing = {}, 0
     for role, report in (("score", score), ("failures", failures)):
-        object_with_fields(report["models"], set(models), f"{role} models")
+        object_with_fields(report.get("models"), set(models), f"{role} models")
         for model in models:
+            model_entry = mapping(report["models"][model], f"{role} model entry")
             object_with_fields(
-                report["models"][model]["arms"], set(conditions), f"{role} conditions"
+                model_entry.get("arms"), set(conditions), f"{role} conditions"
             )
     for model in models:
         for condition in conditions:
-            scored = score["models"][model]["arms"][condition]
-            diagnosed = failures["models"][model]["arms"][condition]
-            arm_failure_count = scored["failed_attempts"]
+            scored = mapping(score["models"][model]["arms"][condition], "score arm")
+            diagnosed = mapping(
+                failures["models"][model]["arms"][condition], "failure arm"
+            )
+            arm_failure_count = scored.get("failed_attempts")
             if (
                 type(arm_failure_count) is not int
                 or not 0 <= arm_failure_count <= per_arm
             ):
                 raise ValueError("score has an invalid failed-attempt count")
-            expect(scored["metrics"], {"cases": per_arm}, "score arm")
-            links = {name: scored[name] for name in ARM_DIGESTS}
+            expect(
+                mapping(scored.get("metrics"), "score arm metrics"),
+                {"cases": per_arm},
+                "score arm",
+            )
+            links = {name: scored.get(name) for name in ARM_DIGESTS}
             expect(
                 diagnosed,
                 {
@@ -268,7 +296,7 @@ def check_main_arms(score, failures, acquisition, design, caps):
                 },
                 "failure arm",
             )
-            check_sha(diagnosed["capture_sha256"], "failure arm capture")
+            check_sha(diagnosed.get("capture_sha256"), "failure arm capture")
             if model in caps:
                 expect(
                     diagnosed,
@@ -282,7 +310,7 @@ def check_main_arms(score, failures, acquisition, design, caps):
             for name, value in links.items():
                 check_sha(value, f"score arm {name}")
                 attributes[name][model][condition] = value
-            reasons = diagnosed["failed_attempts_by_reason"]
+            reasons = diagnosed.get("failed_attempts_by_reason")
             count_outcomes(reasons, arm_failure_count, "failure arm")
             missing += reasons.get("missing_saved_response", 0)
             failed[model, condition] = arm_failure_count
@@ -306,9 +334,9 @@ def check_main_arms(score, failures, acquisition, design, caps):
 
 
 def check_arm_claim_counts(metrics, slots, failed):
-    invalid = metrics["invalid_outputs"]
-    claims = metrics["claim_count"]
-    unsupported = metrics["unsupported_claim_count"]
+    invalid = metrics.get("invalid_outputs")
+    claims = metrics.get("claim_count")
+    unsupported = metrics.get("unsupported_claim_count")
     if any(type(value) is not int for value in (invalid, claims, unsupported)):
         raise ValueError("Score arm claim and invalid-output counts must be integers")
     valid = slots - invalid
@@ -338,7 +366,7 @@ def check_score_endpoints(score, design, failed):
     slots = complete * len(design["variants"])
     max_claims = CLAIM_SCHEMA["maxItems"]
     for model, result in score["models"].items():
-        comparison = result.get("comparison", {})
+        comparison = mapping(result.get("comparison"), "score comparison")
         pairs = comparison.get("complete_case_pairs")
         object_with_fields(
             pairs,
@@ -351,11 +379,12 @@ def check_score_endpoints(score, design, failed):
             "complete case pairs",
         )
         count_outcomes(pairs, complete, "complete case pairs")
-        actual = comparison["endpoints"]
+        actual = comparison.get("endpoints")
         object_with_fields(actual, set(PAIRED_CONDITIONS), "score endpoint arms")
         verified = {}
         for condition in PAIRED_CONDITIONS:
-            metrics = result["arms"][condition]["metrics"]
+            arm = mapping(result["arms"][condition], "score arm")
+            metrics = mapping(arm.get("metrics"), "score arm metrics")
             invalid, claims, unsupported = check_arm_claim_counts(
                 metrics, slots, failed[model, condition]
             )
@@ -363,9 +392,12 @@ def check_score_endpoints(score, design, failed):
             valid = slots - invalid
             if correct > valid:
                 raise ValueError("Complete case correct count exceeds all valid responses")
-            combined = actual[condition]["invalid_or_unsupported_output_rate"][
-                "numerator"
-            ]
+            endpoint = mapping(actual[condition], "score endpoint arm")
+            combined_rate = mapping(
+                endpoint.get("invalid_or_unsupported_output_rate"),
+                "score invalid-or-unsupported endpoint",
+            )
+            combined = combined_rate.get("numerator")
             minimum = invalid + (unsupported + max_claims - 1) // max_claims
             maximum = invalid + min(unsupported, valid)
             if type(combined) is not int or not minimum <= combined <= maximum:
@@ -410,8 +442,8 @@ def check_budget(budget, acquisition, scope, design):
         "budget",
     )
     for name in ("schedule_sha256", "requests_sha256", "budget_assumptions_sha256"):
-        check_sha(budget[name], f"budget {name}")
-    counts = budget["main_output_limit_counts_by_model"]
+        check_sha(budget.get(name), f"budget {name}")
+    counts = budget.get("main_output_limit_counts_by_model")
     object_with_fields(counts, set(design["models"]), "budget models")
     for outcomes in counts.values():
         object_with_fields(outcomes, set(STATUSES), "budget output limit outcomes")
@@ -426,14 +458,18 @@ def check_budget(budget, acquisition, scope, design):
         },
         "budget",
     )
-    if type(budget["estimate_within_supplied_budget"]) is not bool:
+    if type(budget.get("estimate_within_supplied_budget")) is not bool:
         raise ValueError("budget estimate comparison must be a boolean")
 
 
 def check_usage(usage, scope, score_file_sha256, design, failed):
     provider = scope["provider"]
-    program = usage["expected_program"]
-    if scope["source_kind"] != "provider_export" or FUNDING.get(program) != provider:
+    program = usage.get("expected_program")
+    if (
+        scope["source_kind"] != "provider_export"
+        or not isinstance(program, str)
+        or FUNDING.get(program) != provider
+    ):
         raise ValueError(
             "Usage report requires a matching provider export and funding program"
         )
@@ -453,13 +489,22 @@ def check_usage(usage, scope, score_file_sha256, design, failed):
         "study": design["main_calls_per_model"],
         "pilot/calibration": design["calibration"]["calls_per_model"],
     }
-    object_with_fields(usage["phases"], set(phase_sizes), "usage phases")
+    object_with_fields(usage.get("phases"), set(phase_sizes), "usage phases")
     total = Counter()
     for name, per_model in phase_sizes.items():
-        phase = usage["phases"][name]
+        phase = mapping(usage["phases"][name], "usage phase")
         per_arm = per_model // len(design["conditions"])
-        arms = {(arm["model"], arm["condition"]): arm for arm in phase["arms"]}
-        if arms.keys() != failed.keys() or len(arms) != len(phase["arms"]):
+        phase_arms = phase.get("arms")
+        if not isinstance(phase_arms, list) or any(
+            not isinstance(arm, dict)
+            or not isinstance(arm.get("model"), str)
+            or not isinstance(arm.get("condition"), str)
+            or "outcomes" not in arm
+            for arm in phase_arms
+        ):
+            raise ValueError("usage phase arms must be a list of arm objects")
+        arms = {(arm["model"], arm["condition"]): arm for arm in phase_arms}
+        if arms.keys() != failed.keys() or len(arms) != len(phase_arms):
             raise ValueError("usage phase does not cover every registered arm once")
         phase_counts = Counter()
         for key, arm in arms.items():
@@ -509,10 +554,10 @@ def check_review(review, manifest, acquisition, design, failed, sampling_plan=No
         "review",
     )
     trial, families, claims = (
-        review[field] for field in ("trial", "sampled_families", "claim_count")
+        review.get(field) for field in ("trial", "sampled_families", "claim_count")
     )
     if (
-        review["ratings_source"] not in REVIEW_SOURCES
+        review.get("ratings_source") not in REVIEW_SOURCES
         or type(trial) is not int
         or not 1 <= trial <= design["repeats"]
         or type(families) is not int
@@ -535,7 +580,7 @@ def check_review(review, manifest, acquisition, design, failed, sampling_plan=No
             raise ValueError(
                 "Family-cluster agreement requires its committed review plan"
             )
-        claim_families = review["claim_families"]
+        claim_families = review.get("claim_families")
         minimum_families = 1 if claims else 0
         if type(
             claim_families
@@ -544,12 +589,12 @@ def check_review(review, manifest, acquisition, design, failed, sampling_plan=No
                 "Review has an inconsistent number of families with claims"
             )
         expect(
-            review["family_cluster_agreement"],
+            mapping(review["family_cluster_agreement"], "review interval scope"),
             {"sampled_families": families, "families_with_claims": claim_families},
             "review interval scope",
         )
     planned = families * len(design["variants"]) * len(arms)
-    counts = review["response_counts"]
+    counts = review.get("response_counts")
     object_with_fields(
         counts,
         {"planned", "failed", "invalid_prediction", "valid_prediction"},
@@ -567,7 +612,7 @@ def check_review(review, manifest, acquisition, design, failed, sampling_plan=No
         or not valid <= claims <= valid * CLAIM_SCHEMA["maxItems"]
     ):
         raise ValueError("review response counts disagree with its study or claims")
-    inputs = review["file_sha256"]
+    inputs = review.get("file_sha256")
     object_with_fields(
         inputs, {"packet", "custodian", "first", "second"}, "review input digests"
     )
@@ -813,7 +858,7 @@ def verify_reports(
         raise ValueError("Semantic adjudication requires replay of the original agreement")
     manifest = reports["manifest"]
     check_manifest_digest(manifest)
-    settings = manifest["settings"]
+    settings = mapping(manifest.get("settings"), "manifest settings")
     check_settings(settings)
     design = plan_study(
         settings["profile"], calibration_repeats=settings["calibration_repeats"]
@@ -827,8 +872,9 @@ def verify_reports(
         },
         "manifest",
     )
+    manifest_metrics = mapping(manifest.get("metrics"), "manifest metrics")
     if (
-        manifest["metrics"]["interval"] != INTERVAL
+        manifest_metrics.get("interval") != INTERVAL
         or not design["calibration"]["calls"]
     ):
         raise ValueError(
@@ -845,7 +891,7 @@ def verify_reports(
     for role in ("acquisition", "score", "failures"):
         expect(reports[role], {"version": 1, **scope}, role)
     expect(acquisition, {"method": METHOD}, "acquisition")
-    check_sha(acquisition["journal_sha256"], "acquisition journal")
+    check_sha(acquisition.get("journal_sha256"), "acquisition journal")
     expect(
         score,
         {
