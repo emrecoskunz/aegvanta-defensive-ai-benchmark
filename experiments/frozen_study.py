@@ -191,7 +191,9 @@ def make_plan(manifest, cohort, capture_id, model, condition):
     design = manifest["design"]
     if model not in design["models"] or condition not in design["conditions"]:
         raise ValueError("Unregistered model or condition")
-    if not re.fullmatch(r"[A-Za-z0-9_.:/-]{1,160}", capture_id):
+    if not isinstance(capture_id, str) or not re.fullmatch(
+        r"[A-Za-z0-9_.:/-]{1,160}", capture_id
+    ):
         raise ValueError("Invalid capture ID")
     settings = manifest["settings"]
     provider = settings["profile"]
@@ -221,6 +223,12 @@ def make_plan(manifest, cohort, capture_id, model, condition):
 
 
 def check_plan(manifest, cohort, plan):
+    if not isinstance(plan, dict):
+        raise ValueError("Capture plan must be a JSON object")
+    if not {"capture_id", "model", "condition"} <= plan.keys():
+        raise ValueError(
+            "Capture plan must include capture_id, model, and condition"
+        )
     expected = make_plan(
         manifest, cohort, plan["capture_id"], plan["model"], plan["condition"]
     )

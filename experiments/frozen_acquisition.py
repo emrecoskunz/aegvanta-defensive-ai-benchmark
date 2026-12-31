@@ -205,6 +205,8 @@ def audit(
 ):
     if digest(schedule) != schedule_sha256:
         raise ValueError("Schedule differs from its recorded digest")
+    if not isinstance(schedule, dict) or "order_seed" not in schedule:
+        raise ValueError("Schedule must be a JSON object with order_seed")
     checked = check_captures(manifest, cohort, captures, calibration)
     plans = [plan for plan, _, _ in checked.values()]
     rebuilt = make_schedule(

@@ -21,6 +21,8 @@ def failure_reason(provider, body):
     """Attribute normalized failures using explicit saved response metadata."""
     if body is None:
         return "missing_saved_response"
+    if not isinstance(body, dict):
+        return "other_unusable_body"
     if provider == "openai":
         status = body.get("status")
         if status == "incomplete":
@@ -33,7 +35,10 @@ def failure_reason(provider, body):
         if status in ("failed", "cancelled"):
             return status
         return "other_unusable_body"
-    return CLAUDE_STOP_REASONS.get(body["stop_reason"], "other_unusable_body")
+    reason = body.get("stop_reason")
+    if isinstance(reason, str):
+        return CLAUDE_STOP_REASONS.get(reason, "other_unusable_body")
+    return "other_unusable_body"
 
 
 def identifier(value):

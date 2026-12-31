@@ -300,3 +300,29 @@ class FrozenAcquisitionTests(unittest.TestCase):
             with self.assertRaises(FileExistsError):
                 prepare(manifest, cohort, plans, calibration, 2, target)
             self.assertEqual((target / "receipt.json").read_bytes(), before)
+
+    def test_non_object_schedule_rejected_cleanly(self):
+        manifest, calibration, raw, _ = build_fixture("openai")
+        cohort = load_observations(raw, manifest)
+        captures = captures_for(manifest, cohort)
+        plans = [plan for plan, _ in captures]
+        schedule = make_schedule(manifest, cohort, plans, calibration, 0)
+        payload = requests_for(schedule, cohort)
+        contents = canonical(payload)
+        journal = fixture_journal(schedule, captures)
+        for bad_schedule in ([], {}):
+            with self.subTest(bad_schedule=bad_schedule), self.assertRaisesRegex(
+                ValueError, "JSON object with order_seed"
+            ):
+                audit(
+                    manifest,
+                    cohort,
+                    captures,
+                    calibration,
+                    bad_schedule,
+                    digest(bad_schedule),
+                    contents,
+                    sha256(contents).hexdigest(),
+                    journal,
+                )
+

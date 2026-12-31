@@ -137,3 +137,15 @@ class CaptureFailureTests(unittest.TestCase):
         response["output"] = "Altered result"
         with self.assertRaisesRegex(ValueError, "normalized captured bodies"):
             audit_capture_failures(plan, raw, pinned, transcript)
+
+    def test_failure_reason_handles_missing_or_non_string_stop_reason_and_non_dict(self):
+        from experiments.provider_capture import failure_reason
+
+        self.assertEqual(failure_reason("anthropic", []), "other_unusable_body")
+        self.assertEqual(failure_reason("anthropic", {}), "other_unusable_body")
+        self.assertEqual(
+            failure_reason("anthropic", {"stop_reason": ["unexpected"]}),
+            "other_unusable_body",
+        )
+        self.assertEqual(failure_reason("openai", []), "other_unusable_body")
+

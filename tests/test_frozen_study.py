@@ -457,3 +457,21 @@ class FrozenStudyTests(unittest.TestCase):
         ordinary = normalize_capture_records(plan, saved_capture(plan, cohort))
         with self.assertRaisesRegex(ValueError, "every registered study arm"):
             score_study(manifest, cohort, cases, [(plan, ordinary)], calibration)
+
+    def test_non_object_or_incomplete_plan_rejected_cleanly(self):
+        manifest, _, raw, _ = build_fixture("openai")
+        cohort = load_observations(raw, manifest)
+        model = manifest["design"]["models"][0]
+        for bad_plan, message in (
+            ([], "JSON object"),
+            ({}, "capture_id, model, and condition"),
+            (
+                {"capture_id": 123, "model": model, "condition": "standard"},
+                "Invalid capture ID",
+            ),
+        ):
+            with self.subTest(bad_plan=bad_plan), self.assertRaisesRegex(
+                ValueError, message
+            ):
+                check_plan(manifest, cohort, bad_plan)
+
