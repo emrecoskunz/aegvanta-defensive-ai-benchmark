@@ -41,17 +41,21 @@ def check_report(manifest, content, score_sha256):
     score = decode_json(content)
     design, settings = manifest["design"], manifest["settings"]
     if (
-        type(score["version"]) is not int
-        or score["version"] != 1
-        or score["analysis"] != "declared_held_out_captures"
-        or score["source_kind"] != "provider_export"
-        or score["study_manifest_sha256"] != manifest["manifest_sha256"]
-        or score["provider"] != settings["profile"]
-        or type(score["families_scored"]) is not int
-        or score["families_scored"] != design["held_out_family_count"]
+        not isinstance(score, dict)
+        or type(score.get("version")) is not int
+        or score.get("version") != 1
+        or score.get("analysis") != "declared_held_out_captures"
+        or score.get("source_kind") != "provider_export"
+        or score.get("study_manifest_sha256") != manifest["manifest_sha256"]
+        or score.get("provider") != settings["profile"]
+        or type(score.get("families_scored")) is not int
+        or score.get("families_scored") != design["held_out_family_count"]
+        or not isinstance(score.get("models"), dict)
         or set(score["models"]) != set(design["models"])
         or any(
-            set(model["arms"]) != set(design["conditions"])
+            not isinstance(model, dict)
+            or not isinstance(model.get("arms"), dict)
+            or set(model["arms"]) != set(design["conditions"])
             for model in score["models"].values()
         )
     ):
@@ -77,14 +81,16 @@ def verify_scored_arm(manifest, score, plan, transcript):
     }
     arm = score["models"][model]["arms"][condition]
     if (
-        type(plan["version"]) is not int
+        not isinstance(arm, dict)
+        or not isinstance(arm.get("metrics"), dict)
+        or type(plan["version"]) is not int
         or type(plan["repeats"]) is not int
         or any(plan[key] != value for key, value in expected.items())
         or not isinstance(plan["requests"], dict)
         or len(plan["requests"]) != per_repeat
-        or arm["plan_sha256"] != digest(plan)
-        or arm["transcript_sha256"] != digest(transcript)
-        or arm["metrics"]["cases"] != per_repeat * plan["repeats"]
+        or arm.get("plan_sha256") != digest(plan)
+        or arm.get("transcript_sha256") != digest(transcript)
+        or arm["metrics"].get("cases") != per_repeat * plan["repeats"]
     ):
         raise ValueError("Capture artifacts differ from the sealed score report")
 
@@ -103,8 +109,8 @@ def receipt_groups(manifest, score, captures, calibration):
     for (model, condition), (_, transcript, (_, ids, failures)) in checked.items():
         expected = score["models"][model]["arms"][condition]
         if (
-            expected["declared_provider_request_ids"] != ids
-            or expected["failed_attempts"] != failures
+            expected.get("declared_provider_request_ids") != ids
+            or expected.get("failed_attempts") != failures
         ):
             raise ValueError("Capture counts differ from the sealed score report")
         groups["study", model, condition] = transcript

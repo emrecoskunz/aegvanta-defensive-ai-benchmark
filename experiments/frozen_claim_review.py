@@ -215,6 +215,8 @@ def verify_issued_source(
     ):
         raise ValueError("Packet and custody files differ from the issued review")
     custody = decode_json(custodian)
+    if not isinstance(custody, dict):
+        raise ValueError("Custodian file must be a JSON object")
     key = custody.get("blinding_key")
     if not isinstance(key, str) or not re.fullmatch(r"[0-9a-f]{64}", key):
         raise ValueError("Custodian file lacks the issued study blinding key")

@@ -318,6 +318,20 @@ class FrozenClaimReviewTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "lacks the issued study blinding key"):
             verify_repinned()
 
+        packet_bytes = canonical(packet)
+        issue["packet_sha256"] = sha256(packet_bytes).hexdigest()
+        custodian_bytes = b"[]\n"
+        issue["custodian_sha256"] = sha256(custodian_bytes).hexdigest()
+        issue_bytes = canonical(issue)
+        with self.assertRaisesRegex(ValueError, "JSON object"):
+            verify_issued_source(
+                *sources,
+                issued=issue_bytes,
+                issue_sha256=sha256(issue_bytes).hexdigest(),
+                packet=packet_bytes,
+                custodian=custodian_bytes,
+            )
+
     def test_altered_selection_and_missing_arm_fail_before_writing_packet(self):
         manifest, cohort, raw, captures, calibration = review_fixture("openai")
         with TemporaryDirectory() as tmp:

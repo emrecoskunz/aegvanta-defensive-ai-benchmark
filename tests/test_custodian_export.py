@@ -103,6 +103,14 @@ class CustodianExportTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "verified commitments"):
                 verify_export(lock, lock_hash, root, commitments)
 
+    def test_rejects_non_object_or_incomplete_lock_json(self):
+        for payload, pattern in (
+            (b"[]\n", "JSON object"),
+            (b"{}\n", "missing required fields"),
+        ):
+            with self.subTest(payload=payload), self.assertRaisesRegex(ValueError, pattern):
+                load_lock(payload, byte_digest(payload))
+
     def test_study_renderer_is_gated_by_exact_seed_commitment(self):
         known = bytes(range(32)).hex()
         lock = generation_lock("anthropic", "study", "test-only", STAMP, digest(known))
