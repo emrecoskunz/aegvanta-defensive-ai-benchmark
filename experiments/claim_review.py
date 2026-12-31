@@ -171,11 +171,29 @@ def ratings_for(entries, assigned, *, allowed=SUPPORT_RATINGS):
 
 
 def assigned_items(packet):
-    if type(packet["version"]) is not int or packet["version"] != 1:
+    if (
+        not isinstance(packet, dict)
+        or type(packet.get("version")) is not int
+        or packet["version"] != 1
+    ):
         raise ValueError("Use a v1 claim review packet")
-    assigned = {item["item"]: item["predicate"] for item in packet["items"]}
-    if len(assigned) != len(packet["items"]):
-        raise ValueError("Packet contains duplicate semantic review items")
+    items = packet.get("items")
+    if not isinstance(items, list):
+        raise ValueError("Claim review packet must contain an items list")
+    assigned = {}
+    for item in items:
+        if (
+            not isinstance(item, dict)
+            or not isinstance(item.get("item"), str)
+            or not item["item"].strip()
+            or not isinstance(item.get("predicate"), str)
+            or not item["predicate"].strip()
+        ):
+            raise ValueError("Each claim review item requires an ID and predicate")
+        key = item["item"]
+        if key in assigned:
+            raise ValueError("Packet contains duplicate semantic review items")
+        assigned[key] = item["predicate"]
     return assigned
 
 
@@ -243,25 +261,43 @@ def comparison(
         raise ValueError("Custodian record must be a JSON object")
     if (
         file_digests["packet"] != packet_sha256
-        or packet_sha256 != custody["packet_file_sha256"]
+        or packet_sha256 != custody.get("packet_file_sha256")
     ):
         raise ValueError("Packet digest differs from the recorded digest")
     packet = decode_json(contents["packet"])
-    references = custody["references"]
+    references = custody.get("references")
     if (
-        type(custody["version"]) is not int
+        type(custody.get("version")) is not int
         or custody["version"] != 1
-        or custody["partition"] != partition
+        or custody.get("partition") != partition
     ):
         raise ValueError("Use a v1 claim review for the expected partition")
     assigned = assigned_items(packet)
     if not isinstance(references, dict) or assigned.keys() != references.keys():
         raise ValueError("Packet and custodian items do not match")
+    for ref in references.values():
+        if (
+            not isinstance(ref, dict)
+            or not isinstance(ref.get("family"), str)
+            or not ref["family"].strip()
+            or type(ref.get("citations_resolved")) is not bool
+            or type(ref.get("machine_supported")) is not bool
+        ):
+            raise ValueError("Invalid custodian reference entry")
+    for required in ("transcript_source", "trial", "plan_sha256", "transcript_sha256", "counts"):
+        if required not in custody:
+            raise ValueError(f"Custodian record missing {required}")
+    if any(field not in custody for field in binding_fields):
+        raise ValueError("Custodian record missing expected binding field")
+    if include_family_intervals and "sampled_families" not in custody:
+        raise ValueError("Custodian record missing sampled_families")
+    counts = custody["counts"]
+    if not isinstance(counts, dict):
+        raise ValueError("Custodian counts must be a JSON object")
     first, second = [
         ratings_for(decode_json(contents[name]), assigned)
         for name in ("first", "second")
     ]
-    counts = custody["counts"]
     count = len(assigned)
     result = {
         "version": 1,

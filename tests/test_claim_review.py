@@ -376,3 +376,80 @@ class ClaimReviewTests(unittest.TestCase):
             self.assertNotIn("Traceback", result.stderr)
             self.assertFalse(out.exists())
 
+    def test_intake_and_compare_reject_malformed_packet_items_and_custodian_entries(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ratings = root / "ratings.json"
+            ratings.write_text("[]", encoding="utf-8")
+
+            for payload, message in (
+                ([], "v1 claim review packet"),
+                ({"version": 1}, "items list"),
+                ({"version": 1, "items": [{"item": "", "predicate": "successful_logon"}]}, "ID and predicate"),
+                ({"version": 1, "items": [{"item": ["c1"], "predicate": "successful_logon"}]}, "ID and predicate"),
+            ):
+                bad_packet = root / "bad_packet.json"
+                raw = json.dumps(payload).encode("utf-8")
+                bad_packet.write_bytes(raw)
+                with self.assertRaisesRegex(ValueError, message):
+                    intake(bad_packet, ratings, sha256(raw).hexdigest(), "synthetic_fixture")
+
+            packet = root / "packet.json"
+            packet_raw = json.dumps(
+                {"version": 1, "observations": {}, "items": [{"item": "c1", "predicate": "successful_logon"}]}
+            ).encode("utf-8")
+            packet.write_bytes(packet_raw)
+            packet_sha = sha256(packet_raw).hexdigest()
+            ratings.write_text(
+                json.dumps([{"item": "c1", "judgment": "supported", "rationale": "ok"}]),
+                encoding="utf-8",
+            )
+            second = root / "second.json"
+            second.write_bytes(ratings.read_bytes())
+
+            for bad_custody, message in (
+                (
+                    {
+                        "version": 1,
+                        "partition": "pilot/development",
+                        "packet_file_sha256": packet_sha,
+                        "counts": {},
+                        "trial": 1,
+                        "plan_sha256": "0" * 64,
+                        "transcript_sha256": "0" * 64,
+                        "transcript_source": "synthetic_fixture",
+                        "references": {"c1": ["not-a-dict"]},
+                    },
+                    "Invalid custodian reference entry",
+                ),
+                (
+                    {
+                        "version": 1,
+                        "partition": "pilot/development",
+                        "packet_file_sha256": packet_sha,
+                        "references": {
+                            "c1": {
+                                "family": "F-1",
+                                "citations_resolved": True,
+                                "machine_supported": True,
+                            }
+                        },
+                    },
+                    "Custodian record missing",
+                ),
+            ):
+                custodian = root / "custodian.json"
+                custodian_raw = json.dumps(bad_custody).encode("utf-8")
+                custodian.write_bytes(custodian_raw)
+                custodian_sha = sha256(custodian_raw).hexdigest()
+                with self.assertRaisesRegex(ValueError, message):
+                    comparison(
+                        packet,
+                        custodian,
+                        ratings,
+                        second,
+                        packet_sha,
+                        custodian_sha,
+                        "synthetic_fixture",
+                    )
+

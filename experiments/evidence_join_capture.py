@@ -583,12 +583,23 @@ def main():
             )
         elif args.command in ("requests", "handoff-schedule", "handoff-replay"):
             plan = read_json(args.plan)
-            controls = load_controls(root, plan["design"])
             if args.command == "requests":
+                if not isinstance(plan, dict):
+                    raise ValueError("Invalid join capture plan fields")
+                design = plan.get("design")
+                if not isinstance(design, str):
+                    raise ValueError("Unsupported join capture design")
+                controls = load_controls(root, design)
                 result = verify_plan(controls, plan)
             elif args.command == "handoff-schedule":
+                if not isinstance(plan, dict) or plan.get("design") != HANDOFF_DESIGN:
+                    raise ValueError("Use a handoff crossover capture plan")
+                controls = load_controls(root, HANDOFF_DESIGN)
                 result = handoff_schedule(controls, plan, args.order_seed)
             else:
+                if not isinstance(plan, dict) or plan.get("design") != HANDOFF_DESIGN:
+                    raise ValueError("Use a handoff crossover capture plan")
+                controls = load_controls(root, HANDOFF_DESIGN)
                 result = replay_handoffs(
                     controls,
                     plan,
