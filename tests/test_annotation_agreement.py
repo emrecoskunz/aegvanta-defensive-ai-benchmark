@@ -7,7 +7,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from aegvanta_bench.annotation import compare, compare_files, issue
+from aegvanta_bench.annotation import compare, compare_files, issue, packet_citations, score
 from experiments.case_review_receipt import review_receipt
 
 
@@ -405,3 +405,79 @@ class AnnotationAgreementTests(unittest.TestCase):
                     self.assertIn(expected, res.stderr)
                     self.assertNotIn(b"Traceback", res.stderr)
                     self.assertEqual(res.stdout, b"")
+
+    def test_score_rejects_malformed_custodian_keys_and_nonfinite_json(self):
+        ratings = [
+            {
+                "item": "a",
+                "decision": "benign",
+                "evidence_ids": ["E", "1"],
+                "rationale": "synthetic",
+                "compromise_claim": "unestablished",
+            }
+        ]
+        bad_keys = (
+            (
+                "string required_ids",
+                {"a": {"available_ids": ["E", "1"], "decision": "benign", "required_ids": "E1"}},
+                "nonempty list",
+            ),
+            (
+                "string available_ids",
+                {"a": {"available_ids": "E1", "decision": "benign", "required_ids": ["E", "1"]}},
+                "nonempty list",
+            ),
+            (
+                "invalid decision",
+                {"a": {"available_ids": ["E", "1"], "decision": "bogus", "required_ids": ["E", "1"]}},
+                "decision",
+            ),
+            (
+                "required outside available",
+                {"a": {"available_ids": ["E", "1"], "decision": "benign", "required_ids": ["E-999"]}},
+                "outside its item",
+            ),
+            (
+                "duplicate required_ids",
+                {"a": {"available_ids": ["E", "1"], "decision": "benign", "required_ids": ["E", "E"]}},
+                "Duplicate evidence ID",
+            ),
+            (
+                "non-object entry",
+                {"a": ["bad"]},
+                "JSON object",
+            ),
+        )
+        for label, key, expected in bad_keys:
+            with self.subTest(label=label):
+                with self.assertRaisesRegex(ValueError, expected):
+                    score(key, ratings)
+
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            ratings_path = root / "ratings.json"
+            ratings_path.write_bytes(json.dumps(ratings).encode("utf-8"))
+            bad_key_path = root / "string-required.json"
+            bad_key_path.write_bytes(json.dumps(bad_keys[0][1]).encode("utf-8"))
+            nonfinite_path = root / "nonfinite.json"
+            nonfinite_path.write_bytes(b'{"a": {"available_ids": ["E", "1"], "decision": "benign", "required_ids": ["E"], "extra": NaN}}')
+            for path, expected in (
+                (bad_key_path, b"nonempty list"),
+                (nonfinite_path, b"Nonfinite JSON constant"),
+            ):
+                res = self.annotation_cli("score", path, ratings_path)
+                self.assertEqual(res.returncode, 2)
+                self.assertIn(expected, res.stderr)
+                self.assertNotIn(b"Traceback", res.stderr)
+
+    def test_packet_citations_rejects_malformed_structures_with_value_error(self):
+        for bad_packet in (
+            ["not-an-object"],
+            [{"item": "a", "observation": "not-an-object"}],
+            [{"item": "a", "observation": {"evidence": "not-a-list"}}],
+            [{"item": "a", "observation": {"evidence": ["not-an-object"]}}],
+        ):
+            with self.subTest(packet=bad_packet):
+                with self.assertRaisesRegex(ValueError, "review item or evidence ID"):
+                    packet_citations(bad_packet)
+

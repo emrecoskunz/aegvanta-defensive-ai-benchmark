@@ -143,10 +143,32 @@ def validate_ratings(available, entries):
     return by_item
 
 
+def _custodian_citations(values):
+    if (
+        not isinstance(values, list)
+        or not values
+        or not all(isinstance(value, str) and value for value in values)
+    ):
+        raise ValueError("Custodian citations must be a nonempty list of evidence IDs")
+    citations = set(values)
+    if len(citations) != len(values):
+        raise ValueError("Duplicate evidence ID in the custodian key")
+    return citations
+
+
 def score(key, entries):
     if not isinstance(key, dict):
         raise ValueError("Custodian key must be a JSON object")
-    available = {item: set(row["available_ids"]) for item, row in key.items()}
+    available = {}
+    for item, row in key.items():
+        if not isinstance(item, str) or not item or not isinstance(row, dict):
+            raise ValueError("Custodian key entry must be a JSON object")
+        if row.get("decision") not in LABELS:
+            raise ValueError("Invalid custodian decision")
+        item_available = _custodian_citations(row.get("available_ids"))
+        if not _custodian_citations(row.get("required_ids")) <= item_available:
+            raise ValueError("Custodian reference cites evidence outside its item")
+        available[item] = item_available
     result = []
     for item, row in validate_ratings(available, entries).items():
         gold = key[item]
@@ -167,8 +189,15 @@ def packet_citations(packet):
         raise ValueError("A nonempty review packet is required")
     available = {}
     for row in packet:
-        item = row["item"]
-        ids = [event["id"] for event in row["observation"]["evidence"]]
+        if not isinstance(row, dict) or not isinstance(row.get("observation"), dict):
+            raise ValueError("Invalid or repeated review item or evidence ID")
+        events = row["observation"].get("evidence")
+        if not isinstance(events, list) or not all(
+            isinstance(event, dict) for event in events
+        ):
+            raise ValueError("Invalid or repeated review item or evidence ID")
+        item = row.get("item")
+        ids = [event.get("id") for event in events]
         if (
             not isinstance(item, str)
             or not item
@@ -250,7 +279,12 @@ def load_review_json(content):
             obj[field] = value
         return obj
 
-    return json.loads(content, object_pairs_hook=unique_fields)
+    def invalid_constant(_):
+        raise ValueError("Nonfinite JSON constant")
+
+    return json.loads(
+        content, object_pairs_hook=unique_fields, parse_constant=invalid_constant
+    )
 
 
 def read_issued_packet(packet_file, expected_digest):
