@@ -179,7 +179,10 @@ def reconcile(inputs, source):
         raise ValueError("Assessment receipt differs from its locked inputs")
     key = read_locked_json(*inputs["key"], "custodian key")
     validate_key(packet, key)
-    assigned_groups = {row.get("variant") for row in key.values()}
+    variants = [row.get("variant") for row in key.values()]
+    if any(not isinstance(variant, str) for variant in variants):
+        raise ValueError("Custodian key must use one recognized set of packet groups")
+    assigned_groups = set(variants)
     groups = next(
         (scheme for scheme in (VARIANTS, AXES) if assigned_groups <= set(scheme)),
         None,

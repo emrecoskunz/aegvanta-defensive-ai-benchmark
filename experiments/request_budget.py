@@ -26,6 +26,8 @@ STATUSES = ("within_assumption", "above_assumption", "missing", "invalid")
 
 def count_scheduled_bodies(schedule, design):
     slots = schedule["slots"]
+    if not isinstance(slots, list) or any(not isinstance(slot, dict) for slot in slots):
+        raise ValueError("Schedule slots must be a list of objects")
     keys = {slot_key(slot) for slot in slots}
     arms = set(
         product(design["models"], design["conditions"], range(1, design["repeats"] + 1))
@@ -48,6 +50,14 @@ def audit(schedule, schedule_sha256, raw, requests_sha256, assumptions, repeats)
         raise ValueError("Schedule differs from its recorded digest")
     if sha256(raw).hexdigest() != requests_sha256:
         raise ValueError("Request file differs from its recorded SHA-256")
+    if not isinstance(schedule, dict) or not {
+        "version",
+        "method",
+        "provider",
+        "source_kind",
+        "slots",
+    } <= schedule.keys():
+        raise ValueError("Invalid frozen acquisition schedule")
     profile = schedule["provider"]
     source = schedule["source_kind"]
     if (

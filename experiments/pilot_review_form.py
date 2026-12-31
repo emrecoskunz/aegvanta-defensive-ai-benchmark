@@ -38,6 +38,8 @@ def projected_observation(observation, *, claim=False):
             and set(event) == {"id", "source", "timestamp", "data"}
         ):
             # Frozen claim packets already omit these two envelope fields.
+            if not isinstance(event["data"], dict) or "host" not in event["data"]:
+                raise ValueError("Invalid Wazuh evidence data fields")
             event = {
                 **event,
                 "decoder": {"name": "synthetic-policy"},

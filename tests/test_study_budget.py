@@ -131,13 +131,18 @@ class StudyBudgetTests(unittest.TestCase):
         anthropic = plan_study("anthropic")["models"]
         with self.assertRaisesRegex(ValueError, "model cost assumptions"):
             plan_study("openai", fictitious_assumptions(anthropic))
+        for invalid_profile in ("unknown", []):
+            with self.subTest(profile=invalid_profile), self.assertRaises(ValueError):
+                plan_study(invalid_profile)
         for field, value in (
             ("input_token_cap", -1),
             ("retry_reserve", True),
             ("input_usd_per_million", "NaN"),
             ("rates_as_of", "20261201"),
+            ("rates_as_of", 20261201),
+            ("rates_as_of", None),
         ):
-            with self.subTest(field=field):
+            with self.subTest(field=field, value=value):
                 assumptions = fictitious_assumptions(openai)
                 assumptions["models"][openai[0]][field] = value
                 with self.assertRaises(ValueError):
